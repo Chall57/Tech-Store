@@ -9,7 +9,7 @@ describe('Vendas 13 — liberação segura do crédito excedente', () => {
       iniciarCarrinho(base); abrirFinalizacao(); usarCupons(base, [3, 4])
       finalizarPedido(base).then(pedido => {
         expect(pedido.creditStatus).to.eq('Aguardando aprovação')
-        // Mantém o pagamento pendente durante o teste
+        // RN0036 — Mantém o crédito pendente de aprovação.
         cy.task('condicionarVenda', { clienteId: base.cliente.id, operacao: 'pagamento', valor: 120, referenciaId: pedido.id })
         cy.contains('[role="alert"]', 'O crédito só pode ser utilizado após a aprovação').should('be.visible')
         selectProfile(base.cliente.id, '/cupons')
@@ -22,7 +22,7 @@ describe('Vendas 13 — liberação segura do crédito excedente', () => {
             cy.request({ method: 'POST', url: `/api/clientes/${base.cliente.id}/checkout/orcamento`,
               body: { enderecoId: enderecos[0].id, cupomIds: [credito.id] }, failOnStatusCode: false }).its('status').should('eq', 409)
           })
-          // Remove a nova reserva antes do cancelamento
+          // Libera a reserva seguinte antes de cancelar.
           cy.contains('a', 'Alterar itens do carrinho').click()
           cy.contains('.cart-line', base.produtos[0].nome).contains('button', 'Remover').click()
           cy.contains('Seu carrinho está vazio.').should('be.visible')

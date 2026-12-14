@@ -1,6 +1,7 @@
 package com.lucas.ecomm.venda.controller;
 
 import com.lucas.ecomm.venda.dto.CheckoutRequest;
+import com.lucas.ecomm.venda.dto.AtualizarPedidoClienteRequest;
 import com.lucas.ecomm.venda.service.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -24,5 +25,5 @@ public class PedidoController {
     @PostMapping("/pedidos/{id}/pagamento") public ConsultaVendaService.Pedido processar(@PathVariable UUID id) { return service.processar(id); }
     @PatchMapping("/pedidos/{id}/status") public ConsultaVendaService.Pedido status(@PathVariable UUID id,@Valid @RequestBody Status request) { return service.status(id,request.status()); }
     @PatchMapping("/clientes/{clienteId}/pedidos/{id}/status")
-    public ConsultaVendaService.Pedido statusCliente(@PathVariable UUID clienteId,@PathVariable UUID id,@Valid @RequestBody Status request) { return service.statusCliente(clienteId,id,request.status()); }
+    public ConsultaVendaService.Pedido statusCliente(@PathVariable UUID clienteId,@PathVariable UUID id,@Valid @RequestBody AtualizarPedidoClienteRequest request) { return service.statusCliente(clienteId,id,request); }
 }

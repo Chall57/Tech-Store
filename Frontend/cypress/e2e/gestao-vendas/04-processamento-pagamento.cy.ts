@@ -10,7 +10,7 @@ describe('Vendas 04 — aprovação e reprovação simuladas', () => {
         expect(pedido.payments).to.have.length(1)
         aguardarPagamento(pedido)
         conferirEstoque(base, pedido, true)
-        // Confere a idempotência
+        // RF0053 — Confere a baixa única.
         cy.request('POST', `/api/pedidos/${pedido.id}/pagamento`).its('body.status').should('eq', 'APROVADA')
         conferirEstoque(base, pedido, true)
       })

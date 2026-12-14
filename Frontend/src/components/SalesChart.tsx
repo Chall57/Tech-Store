@@ -42,7 +42,7 @@ export function SalesChart() {
   const options = domains.data?.categorias ?? []
   const categories = selected ?? options.map(c => c.id)
   const applied = filter ?? { ...period(6), categorias: options.map(c => c.id) }
-  // Reconsulta ao aplicar os filtros
+  // RF0055 a RF0057 — Reaplica os filtros na API.
   const query = useQuery({ queryKey: ['analise-vendas', applied, revision], queryFn: ({ signal }) => analiseService.consultar(applied, signal),
     enabled: isAdminProfile && applied.categorias.length > 0, retry: false })
   const apply = (event: FormEvent) => {

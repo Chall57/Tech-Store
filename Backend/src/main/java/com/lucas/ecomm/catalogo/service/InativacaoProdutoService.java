@@ -29,7 +29,7 @@ public class InativacaoProdutoService {
 
     @Transactional
     public boolean inativar(UUID id) {
-        // Confere o estoque com lock
+        // RF0013, RN0016 — Revalida o saldo antes da inativação.
         var saldo=estoques.bloquear(id).orElse(null);
         if(saldo==null||saldo.getQuantidade()!=0) return false;
         var produto=saldo.getProduto();

@@ -7,14 +7,14 @@ import { produtoService } from '../services/produtoService'
 import { vendaService } from '../services/vendaService'
 import { errorMessage } from '../services/api'
 export type { OrderStatus, ExchangeStatus, ExchangeAction, CartItem, Pedido as DemoOrder, Troca as DemoExchange } from '../services/vendaService'
-import type { OrderStatus, ExchangeAction, CheckoutInput, TrocaInput } from '../services/vendaService'
+import type { OrderStatus, ExchangeAction, CheckoutInput, TrocaInput, DetalhesPedidoCliente } from '../services/vendaService'
 export type ProductStatus = 'Ativo' | 'Inativo' | 'Sem estoque'
 export type DemoCustomer = PerfilCliente & { name: string; status: 'Ativo' | 'Inativo' }
 export type DemoAddress = Endereco & { customerId: string; label: string; line: string; type: string; preferred: boolean }
 export type DemoCard = Cartao & { customerId: string; brand: string; lastDigits: string; holder: string; expiry: string; preferred: boolean }
 type Notification = { id: number; message: string; tone: 'success' | 'info' | 'warning' }
 
-// Tipos usados na integração com a API
+// Tipos da API.
 function useStoreData() {
   const queryClient = useQueryClient()
   const { pathname } = useLocation()
@@ -30,14 +30,14 @@ function useStoreData() {
     return () => window.clearTimeout(timer)
   }, [notification])
   const customersQuery = useQuery({ queryKey: ['perfis'], queryFn: clienteService.perfis })
-  const productsQuery = useQuery({ queryKey: ['produtos'], queryFn: produtoService.listar, enabled: !analysisOnly, refetchInterval: 30000 })
-  // Filtra os dados pelo perfil local
+  const productsQuery = useQuery({ queryKey: ['produtos'], queryFn: () => produtoService.listar(), enabled: !analysisOnly, refetchInterval: 30000 })
+  // Seleciona os dados do perfil ativo.
   const scope = isAdmin ? 'admin' : activeCustomerId
   const ordersQuery = useQuery({ queryKey: ['pedidos', scope], queryFn: () => vendaService.pedidos(isAdmin ? undefined : activeCustomerId), enabled: (isAdmin && !analysisOnly) || !!activeCustomerId,
     refetchInterval: query => query.state.data?.some(o => o.status === 'EM PROCESSAMENTO') ? 1000 : false })
   const orderRevision = ordersQuery.data?.map(o => o.id + ':' + o.status).join('|')
   useEffect(() => {
-    // Atualiza a interface após decisões do backend
+    // RN0038 — Atualiza o estado após o processamento.
     void queryClient.invalidateQueries({ predicate: q => ['produtos', 'cupons', 'transacoes'].includes(String(q.queryKey[0])) })
   }, [orderRevision, queryClient])
   const exchangesQuery = useQuery({ queryKey: ['trocas', scope], queryFn: () => vendaService.trocas(isAdmin ? undefined : activeCustomerId), enabled: (isAdmin && !analysisOnly) || !!activeCustomerId })
@@ -111,7 +111,7 @@ function useStoreData() {
       return registrado
     },
     updateOrderStatus: (id: string, status: OrderStatus) => mutate(() => vendaService.statusPedido(id, status), 'Status do pedido alterado.'),
-    customerOrderStatus: (id: string, status: OrderStatus) => mutate(() => vendaService.statusCliente(activeCustomerId, id, status), 'Pedido atualizado.'),
+    customerOrderStatus: (id: string, status: OrderStatus, detalhes?: DetalhesPedidoCliente) => mutate(() => vendaService.statusCliente(activeCustomerId, id, status, detalhes), 'Pedido atualizado.'),
     createExchange: (data: TrocaInput) => mutate(() => vendaService.solicitarTroca(activeCustomerId, data), 'Troca solicitada com sucesso.'),
     updateExchangeStatus: (id: string, status: ExchangeAction, reentrada?: boolean, observacoes?: string) => mutate(() => vendaService.statusTroca(id, status, reentrada, observacoes), 'Troca atualizada.'),
     dispatchExchange: (id: string, carrier: string, tracking: string, date: string) => mutate(() => vendaService.despacharTroca(activeCustomerId, id, carrier, tracking, date), 'Despacho registrado.'),

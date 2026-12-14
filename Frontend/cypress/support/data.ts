@@ -23,7 +23,7 @@ export const digits = () => {
   return n.join('')
 }
 export function customer() {
-  const stamp = Date.now() + '-' + Math.floor(Math.random() * 100000)
+  const stamp = (Cypress.expose('testRunId') ? Cypress.expose('testRunId') + '-' : '') + Date.now() + '-' + Math.floor(Math.random() * 100000)
   return {
     nome: 'Cliente Cypress ' + stamp, genero: 'Masculino', cpf: digits(), email: 'cypress-' + stamp + '@techstore.test',
     dataNascimento: '1998-06-15', tipoTelefone: 'Celular', ddd: '11', telefone: '987654321',
@@ -120,16 +120,29 @@ export function comprarPeloCatalogo(clienteId: string, produto: { id: string; no
   cy.contains('.cart-line', produto.nome).find('select').should('have.value', String(quantidade))
 }
 
-export function apiProduct(preco = 150, modelo: keyof typeof modelosDeProduto = 'rtx5070') {
+export function apiProduct(preco = 150, modelo: keyof typeof modelosDeProduto = 'rtx5070', quantidade = 10) {
   // Cria um registro por cenário
-  return cy.request('/api/dominios/catalogo').then(r => cy.request<Produto>('POST', '/api/produtos', {
-    ...modelosDeProduto[modelo], preco, custo: 50, ativo: true, quantidade: 10,
+  return fornecedorFixture().then(fornecedor => cy.request('/api/dominios/catalogo').then(r => cy.request<Produto>('POST', '/api/produtos', {
+    ...modelosDeProduto[modelo], preco, custo: 50, ativo: true, quantidade,
+    ...dadosFisicos(), ...(quantidade > 0 ? { estoqueInicial: { fornecedorId: fornecedor.id, dataEntrada: new Date().toLocaleDateString('en-CA') } } : {}),
     grupoPrecificacaoId: r.body.grupos.find((g: { nome: string }) => g.nome === 'Padrão').id,
     categorias: [r.body.categorias.find((c: { nome: string }) => c.nome === 'Placas de vídeo').id],
   }).then(response => {
     expect(response.status).to.eq(201)
     return response.body
-  }))
+  })))
+}
+export function dadosFisicos() {
+  return { alturaCm: 5, larguraCm: 13, profundidadeCm: 30, pesoKg: 1.2,
+    codigoBarras: 'TS-CYP-' + (Cypress.expose('testRunId') || 'e2e') + '-' + crypto.randomUUID().slice(0, 12) }
+}
+type FornecedorFixture = { id: string; nome: string }
+export function fornecedorFixture(): Cypress.Chainable<FornecedorFixture> {
+  const nome = 'Fornecedor Cypress ' + (Cypress.expose('testRunId') || 'e2e')
+  return cy.request<FornecedorFixture[]>('/api/fornecedores').then(({ body }) => {
+    const existente = body.find(f => f.nome === nome)
+    return existente ? cy.wrap(existente, { log: false }) : cy.request<FornecedorFixture>('POST', '/api/fornecedores', { nome }).its('body')
+  })
 }
 export function apiCard(clienteId: string, numero = '4111111111111111') {
   return cy.request({ method: 'POST', url: '/api/clientes/' + clienteId + '/cartoes', log: false, body: {

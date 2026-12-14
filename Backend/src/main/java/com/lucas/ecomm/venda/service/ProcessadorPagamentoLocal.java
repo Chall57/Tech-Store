@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 public class ProcessadorPagamentoLocal implements ProcessadorPagamento {
     public Resultado autorizar(CartaoModel cartao,BigDecimal valor) {
         boolean valido=valor.signum()>0 && !YearMonth.parse(cartao.getValidade(),DateTimeFormatter.ofPattern("MM/yy")).isBefore(YearMonth.now());
-        // Cartão fictício para simular recusa
+        // RN0037, RN0038 — Simula a recusa.
         return new Resultado(valido&&!cartao.getUltimosDigitos().equals("0002"),"LOCAL-"+UUID.randomUUID());
     }
 }

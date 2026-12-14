@@ -38,7 +38,7 @@ public class CarrinhoService {
             .forEach(i->ids.add(i.getProduto().getId()));
         ids.forEach(this::bloquearEstoque);
     }
-    // Mantém a ordem dos locks de estoque
+    // Ordem única dos locks de estoque.
     public Resumo resumo(UUID clienteId) {
         clientes.bloquear(clienteId);
         var carrinho=carrinhos.findByClienteId(clienteId);

@@ -2,6 +2,7 @@ package com.lucas.ecomm.venda.service;
 import com.lucas.ecomm.venda.model.*;
 import com.lucas.ecomm.venda.repository.*;
 import com.lucas.ecomm.catalogo.repository.EstoqueRepository;
+import com.lucas.ecomm.catalogo.service.MovimentacaoEstoqueService;
 import com.lucas.ecomm.cliente.service.ClienteService;
 import com.lucas.ecomm.shared.api.RegraException;
 import com.lucas.ecomm.shared.service.AuditoriaService;
@@ -18,11 +19,13 @@ public class TrocaService {
     private final CupomRepository cupons; private final EstoqueRepository estoques; private final ClienteService clientes;
     private final NotificacaoClienteRepository notificacoes; private final AuditoriaService auditoria; private final ConsultaVendaService consultas;
     private final jakarta.persistence.EntityManager em;
+    private final MovimentacaoEstoqueService movimentacoes;
     public TrocaService(TrocaRepository trocas,PedidoRepository pedidos,ItemPedidoRepository itens,CupomRepository cupons,
-        EstoqueRepository estoques,ClienteService clientes,NotificacaoClienteRepository notificacoes,AuditoriaService auditoria,ConsultaVendaService consultas,jakarta.persistence.EntityManager em) {
+        EstoqueRepository estoques,ClienteService clientes,NotificacaoClienteRepository notificacoes,AuditoriaService auditoria,ConsultaVendaService consultas,jakarta.persistence.EntityManager em,MovimentacaoEstoqueService movimentacoes) {
         this.trocas=trocas; this.pedidos=pedidos; this.itens=itens; this.cupons=cupons; this.estoques=estoques;
         this.clientes=clientes; this.notificacoes=notificacoes; this.auditoria=auditoria; this.consultas=consultas;
         this.em=em;
+        this.movimentacoes=movimentacoes;
     }
     public record Solicitar(@NotNull UUID orderId,@NotNull UUID productId,@Min(1) int quantity,@NotBlank @Size(max=1000) String reason) {}
     public record Alterar(@NotBlank String status,Boolean reentradaEstoque,@Size(max=1000) String observacoes) {}
@@ -31,7 +34,7 @@ public class TrocaService {
     private TrocaModel bloquear(UUID id) {
         var t=trocas.findById(id).orElseThrow(()->RegraException.inexistente("Troca não encontrada."));
         pedidos.bloquear(t.getItemPedido().getPedido().getId()).orElseThrow();
-        // Bloqueia o pedido durante a solicitação
+        // Recarrega a troca com o pedido bloqueado.
         em.refresh(t);
         return t;
     }
@@ -59,13 +62,13 @@ public class TrocaService {
     public ConsultaVendaService.Troca alterar(UUID id,Alterar r) {
         var t=bloquear(id); var antes=resposta(id);
         if(r.status().equals("TROCA NEGADA")) throw RegraException.invalido("Recusa de troca não faz parte deste fluxo.");
-        // Mantém os estados do DRS
+        // RF0042, RN0042 — Converte o estado do DRS em ação.
         String proximo=switch(r.status()) {
             case "TROCA AUTORIZADA" -> "TROCA ACEITA";
             case "TROCADO" -> "ITEM RECEBIDO";
             default -> r.status();
         };
-        if(t.getStatus().equals(proximo)) return antes; // Evita duplicar crédito e estoque
+        if(t.getStatus().equals(proximo)) return antes; // RF0045, RF0054 — Evita crédito e reentrada duplicados.
         var permitidos=switch(t.getStatus()) {
             case "TROCA SOLICITADA" -> Set.of("TROCA ACEITA");
             case "TROCA ACEITA","ITEM ENVIADO" -> Set.of("ITEM RECEBIDO");
@@ -80,7 +83,9 @@ public class TrocaService {
             if(Boolean.TRUE.equals(r.reentradaEstoque())) {
                 var e=estoques.bloquear(i.getProduto().getId()).orElseThrow(()->RegraException.conflito("Produto sem estoque."));
                 var saldoAntes=Map.of("produtoId",i.getProduto().getId(),"quantidade",e.getQuantidade());
+                movimentacoes.preparar(MovimentacaoEstoqueService.Tipo.REENTRADA,id,null,null);
                 e.setQuantidade(Math.addExact(e.getQuantidade(),t.getQuantidade())); t.setReentradaEstoque(true);
+                estoques.flush(); movimentacoes.limpar();
                 auditoria.registrar("REENTRADA_TROCA","Estoque:"+e.getId(),saldoAntes,Map.of("produtoId",i.getProduto().getId(),"quantidade",e.getQuantidade(),"trocaId",id));
             }
             var cupom=new CupomModel(); cupom.setCliente(i.getPedido().getCliente()); cupom.setTipo("Troca");

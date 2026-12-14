@@ -1,33 +1,27 @@
 /// <reference types="cypress" />
-import { apiCustomer, fill, selectProfile, submit } from '../../support/data'
+import { apiCustomer, apiProduct, dadosFisicos, fill, selectProfile, submit } from '../../support/data'
 
-function product() {
-  return cy.request('/api/dominios/catalogo').then(r => {
-    const data = { nome: 'GeForce RTX 5070 12GB', marca: 'NVIDIA', descricao: 'Placa de vídeo GeForce RTX 5070 com 12 GB de memória.',
-      imagem: '/images/products/rtx-5070-12gb.png', preco: 150, custo: 100, ativo: true, quantidade: 10,
-      grupoPrecificacaoId: r.body.grupos.find((g: { nome: string }) => g.nome === 'Padrão').id,
-      categorias: [r.body.categorias.find((c: { nome: string }) => c.nome === 'Placas de vídeo').id] }
-    return cy.request('POST', '/api/produtos', data).then(response => response.body)
-  })
-}
+function product() { return apiProduct(150) }
+
 describe('Base persistente dos módulos auxiliares', () => {
   it('Produto — cadastra pela tela, consulta, altera e deriva disponibilidade do estoque', () => {
     const name = 'GeForce RTX 5070 12GB - ' + Date.now()
+    const fisicos = dadosFisicos()
     selectProfile('ADMIN', '/admin/produtos')
     cy.contains('button', 'Cadastrar produto').click()
     cy.get('form[aria-label="Cadastrar produto"]').within(() => {
-      fill({ nome: name, marca: 'NVIDIA', descricao: 'Placa de vídeo GeForce RTX 5070 com 12 GB de memória.', imagem: '/images/products/rtx-5070-12gb.png', preco: '150.50', custo: '100', quantidade: '10', grupo: 'Padrão' })
+      fill({ nome: name, marca: 'NVIDIA', descricao: 'Placa de vídeo GeForce RTX 5070 com 12 GB de memória.', imagem: '/images/products/rtx-5070-12gb.png', preco: '150.50', custo: '100', quantidade: '0', grupo: 'Padrão', codigoBarras: fisicos.codigoBarras, alturaCm: '5', larguraCm: '13', profundidadeCm: '30', pesoKg: '1.2' })
       cy.contains('label', 'Placas de vídeo').find('input[type="checkbox"]').check()
       submit()
     })
-    cy.contains('tbody tr', name).should('contain', 'Ativo').within(() => cy.contains('button', 'Editar').click())
+    cy.contains('tbody tr', name).should('contain', 'Sem estoque').within(() => cy.contains('button', 'Editar').click())
     cy.get('form[aria-label="Editar produto"]').within(() => {
       cy.get('[name="ativo"]').uncheck(); fill({ justificativa: 'Descontinuação fictícia', categoriaStatus: 'Descontinuação' }); submit()
     })
     cy.reload()
     cy.contains('tbody tr', name).should('contain', 'Inativo').within(() => cy.contains('button', 'Editar').click())
     cy.get('form[aria-label="Editar produto"]').within(() => {
-      cy.get('[name="ativo"]').check(); fill({ quantidade: '0', justificativa: 'Retorno ao catálogo', categoriaStatus: 'Retorno ao catálogo' }); submit()
+      cy.get('[name="ativo"]').check(); fill({ justificativa: 'Retorno ao catálogo', categoriaStatus: 'Retorno ao catálogo' }); submit()
     })
     cy.contains('tbody tr', name).should('contain', 'Sem estoque')
     cy.visit('/')

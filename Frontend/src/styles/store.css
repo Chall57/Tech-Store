@@ -321,3 +321,25 @@
 .ai-help__composer { display:flex; gap:8px; padding:12px; border-top:1px solid #e0e2e5; background:#fff; }
 .ai-help__composer input { min-width:0; height:40px; flex:1; padding:0 11px; color:#888e96; background:#f3f4f5; font-size:calc(10px + var(--font-size-increase)); }
 .ai-help__composer button { display:grid; width:40px; height:40px; place-items:center; border:0; border-radius:7px; color:#fff; background:#aeb2b7; }
+.ai-help__toolbar { display:flex; gap:5px; padding:9px; border-bottom:1px solid var(--line); }
+.ai-help__toolbar select { min-width:0; flex:1; font-size:calc(10px + var(--font-size-increase)); }
+.ai-help__toolbar button,.ai-feedback button,.ai-help__preferences button { border:1px solid var(--line); border-radius:6px; padding:6px 8px; background:#fff; color:var(--ink); font-size:calc(10px + var(--font-size-increase)); }
+.ai-message__body { min-width:0; width:100%; }
+.ai-message__body p { white-space:pre-wrap; overflow-wrap:anywhere; }
+.ai-help__loading { display:flex; align-items:center; gap:9px; color:var(--muted); font-size:calc(10px + var(--font-size-increase)); }
+.ai-help__welcome { margin:0; color:var(--ink); font-size:calc(11px + var(--font-size-increase)); line-height:1.6; }
+.ai-product { display:grid; gap:7px; padding:12px; margin-top:8px; border:1px solid var(--line); border-radius:8px; background:#fff; font-size:calc(11px + var(--font-size-increase)); }
+.ai-product strong { color:var(--ink); }
+.ai-product>span,.ai-product__link { color:var(--blue); font-weight:800; }
+.ai-product small { color:var(--muted); line-height:1.5; }
+.ai-feedback { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-top:8px; }
+.ai-feedback button[aria-pressed="true"] { color:var(--blue); border-color:var(--blue); background:#fff4eb; }
+.ai-feedback small { color:var(--muted); font-size:calc(9px + var(--font-size-increase)); }
+.ai-help__composer button:not(:disabled) { background:var(--blue); }
+.ai-help__composer button:disabled { cursor:wait; }
+.ai-help__preferences { display:grid; gap:10px; padding:16px; max-height:470px; overflow-y:auto; font-size:calc(11px + var(--font-size-increase)); }
+.ai-help__preferences>label { display:grid; gap:5px; }
+.ai-help__preferences input,.ai-help__preferences select,.ai-help__preferences textarea { max-width:100%; min-width:0; padding:8px; border:1px solid var(--line); border-radius:5px; font:inherit; }
+.ai-help__preferences fieldset { min-width:0; border:1px solid var(--line); border-radius:5px; }
+.ai-help__check { display:flex; align-items:center; gap:6px; padding:4px; }
+.ai-help__preferences>div { display:flex; gap:6px; }

@@ -19,5 +19,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "cypress.config.ts"]
+  "include": ["vite.config.ts", "cypress.config.ts", "cypress.principal.config.ts", "cypress.pacote.config.ts"]
 }

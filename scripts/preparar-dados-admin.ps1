@@ -1,9 +1,12 @@
-param([string]$ApiBase='http://127.0.0.1:8080/api', [ValidateSet('public','techstore_e2e')][string]$BancoSchema='public')
+﻿param([string]$ApiBase='http://127.0.0.1:8080/api', [ValidateSet('public','techstore_e2e')][string]$BancoSchema='public', [string]$ExecucaoId='')
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'fixtures-locais.ps1')
+if ($ExecucaoId -and $ExecucaoId -notmatch '^[0-9a-f-]{36}$') { throw 'Identificador de execução inválido.' }
 $uri=[Uri]$ApiBase
 if ($uri.Host -notin @('localhost','127.0.0.1','::1') -or
     ($BancoSchema -eq 'public' -and $uri.Port -ne 8080) -or ($BancoSchema -eq 'techstore_e2e' -and $uri.Port -ne 8081)) { throw 'Use somente a API local correspondente ao esquema.' }
 function Send-AdminFixture([string]$Route,[hashtable]$Data) {
+    if ($Route -eq 'produtos') { $Data=Complete-TestProduct $Data $ApiBase $ExecucaoId }
     Invoke-RestMethod "$ApiBase/$Route" -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($Data | ConvertTo-Json -Depth 8)))
 }
 function Get-FixtureCpf([string]$Base) {
@@ -22,11 +25,12 @@ $customers=@(
     @{nome='Rafael Costa'; base='713690284'; email='rafael.costa@techstore.test'; cidade='Mogi das Cruzes'; cep='08710200'}
 )
 foreach ($c in $customers) {
+    $c.email=Get-TestEmail $c.email $ExecucaoId
     $found=Invoke-RestMethod "$ApiBase/clientes?email=$([Uri]::EscapeDataString($c.email))"
     if ($found.Count -gt 0) { $customer=$found | Where-Object email -eq $c.email | Select-Object -First 1 }
     else {
         $customer=Send-AdminFixture 'clientes' @{
-            nome=$c.nome; genero='Não informado'; cpf=(Get-FixtureCpf $c.base); email=$c.email; dataNascimento='1995-04-12'
+            nome=$c.nome; genero='Não informado'; cpf=(Get-TestCpf (Get-FixtureCpf $c.base) $ExecucaoId); email=$c.email; dataNascimento='1995-04-12'
             tipoTelefone='Celular'; ddd='11'; telefone='987654321'; senha='Local@Teste2026'; confirmacaoSenha='Local@Teste2026'
             enderecos=@(@{nome='Casa'; tipoResidencia='Casa'; tipoLogradouro='Rua'; logradouro='dos Ipês'; numero='100'; bairro='Centro'
                 cep=$c.cep; cidade=$c.cidade; estado='SP'; pais='Brasil'; observacoes='Dados fictícios para consultas administrativas'
@@ -52,16 +56,19 @@ $products=@(
 )
 $existing=Invoke-RestMethod "$ApiBase/produtos"
 foreach ($p in $products) {
+    $p.nome=Get-TestProductName $p.nome $ExecucaoId
     if ($existing.nome -contains $p.nome) { continue }
     $category=$domains.categorias | Where-Object nome -eq $p.categoria | Select-Object -First 1
     if (-not $group -or -not $category) { throw 'Grupo ou categoria de hardware não encontrado no catálogo.' }
     $null=Send-AdminFixture 'produtos' @{nome=$p.nome; marca=$p.marca; descricao='Hardware fictício cadastrado para testar consultas e histórico de vendas.'
         imagem=$p.imagem; preco=$p.preco; custo=$p.custo; quantidade=20; ativo=$true; grupoPrecificacaoId=$group.id; categorias=@($category.id)}
 }
+$supplierName=if($ExecucaoId){"Distribuidora Hardware Local $ExecucaoId"}else{'Distribuidora Hardware Local'}
 $suppliers=Invoke-RestMethod "$ApiBase/fornecedores"
-if ($suppliers.nome -notcontains 'Distribuidora Hardware Local') { $null=Send-AdminFixture 'fornecedores' @{nome='Distribuidora Hardware Local'} }
+if ($suppliers.nome -notcontains $supplierName) { $null=Send-AdminFixture 'fornecedores' @{nome=$supplierName} }
 $driver=Get-ChildItem (Join-Path $env:USERPROFILE '.m2/repository/org/postgresql/postgresql/*/postgresql-*.jar') |
     Where-Object Name -Match '^postgresql-[0-9]+\.[0-9]+\.[0-9]+\.jar$' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $driver) { throw 'Driver PostgreSQL do backend não encontrado.' }
-& java --class-path $driver.FullName (Join-Path $PSScriptRoot 'PrepararHistoricoAdmin.java') (Join-Path (Split-Path $PSScriptRoot -Parent) '.env') $BancoSchema
+$java = & (Join-Path $PSScriptRoot 'localizar-java.ps1')
+& $java "-Dtechstore.fixture.run=$ExecucaoId" --class-path $driver.FullName (Join-Path $PSScriptRoot 'PrepararHistoricoAdmin.java') (Join-Path (Split-Path $PSScriptRoot -Parent) '.env') $BancoSchema
 if ($LASTEXITCODE -ne 0) { throw 'Falha na preparação do histórico administrativo.' }

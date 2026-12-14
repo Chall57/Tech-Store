@@ -1,5 +1,7 @@
-param([string]$ApiBase = 'http://127.0.0.1:8080/api', [ValidateSet('public','techstore_e2e')][string]$BancoSchema = 'public')
+﻿param([string]$ApiBase = 'http://127.0.0.1:8080/api', [ValidateSet('public','techstore_e2e')][string]$BancoSchema = 'public', [string]$ExecucaoId = '')
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'fixtures-locais.ps1')
+if ($ExecucaoId -and $ExecucaoId -notmatch '^[0-9a-f-]{36}$') { throw 'Identificador de execução inválido.' }
 $apiUri = [Uri]$ApiBase
 if ($apiUri.Host -notin @('localhost', '127.0.0.1', '::1')) { throw 'Este script só pode preparar uma API local.' }
 if (($BancoSchema -eq 'public' -and $apiUri.Port -ne 8080) -or ($BancoSchema -eq 'techstore_e2e' -and $apiUri.Port -ne 8081)) {
@@ -7,15 +9,18 @@ if (($BancoSchema -eq 'public' -and $apiUri.Port -ne 8080) -or ($BancoSchema -eq
 }
 
 function Send-LocalJson([string]$Route, [hashtable]$Data) {
+    if ($Route -eq 'produtos') { $Data=Complete-TestProduct $Data $ApiBase $ExecucaoId }
     $payload = $Data | ConvertTo-Json -Depth 8
     Invoke-RestMethod "$ApiBase/$Route" -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($payload))
 }
-# Registros de desenvolvimento criados pela API. Não são fallback do frontend.
+# Cria os dados de desenvolvimento pela API.
 $profiles = @(
     @{ nome='Lucas Paulino'; cpf='11144477735'; email='lucas.paulino@techstore.test'; cidade='Arujá'; cep='07400000'; rua='Serra de Bragança'; numero='120' },
     @{ nome='João da Couves'; cpf='12345678909'; email='joao.couves@techstore.test'; cidade='Mogi das Cruzes'; cep='08710200'; rua='Professor Flaviano de Melo'; numero='45' }
 )
 foreach ($profile in $profiles) {
+    $profile.email=Get-TestEmail $profile.email $ExecucaoId
+    $profile.cpf=Get-TestCpf $profile.cpf $ExecucaoId
     $existing = Invoke-RestMethod "$ApiBase/clientes?email=$([Uri]::EscapeDataString($profile.email))"
     if ($existing.Count -gt 0) { Write-Output "Perfil já existente: $($profile.nome)"; continue }
     $data = @{
@@ -39,6 +44,7 @@ $products = @(
 )
 $existingProducts = Invoke-RestMethod "$ApiBase/produtos"
 foreach ($product in $products) {
+    $product.nome=Get-TestProductName $product.nome $ExecucaoId
     if ($existingProducts.nome -contains $product.nome) { Write-Output "Produto já existente: $($product.nome)"; continue }
     $data = @{
         nome=$product.nome; marca=$product.marca; descricao='Produto cadastrado para testes locais da Tech Store.'
@@ -49,8 +55,9 @@ foreach ($product in $products) {
     Write-Output "Produto persistido: $($created.nome)"
 }
 
-$lucasCustomers = Invoke-RestMethod "$ApiBase/clientes?email=lucas.paulino%40techstore.test"
-$lucas = $lucasCustomers | Where-Object email -eq 'lucas.paulino@techstore.test' | Select-Object -First 1
+$lucasEmail=Get-TestEmail 'lucas.paulino@techstore.test' $ExecucaoId
+$lucasCustomers = Invoke-RestMethod "$ApiBase/clientes?email=$([Uri]::EscapeDataString($lucasEmail))"
+$lucas = $lucasCustomers | Where-Object email -eq $lucasEmail | Select-Object -First 1
 if (-not $lucas) { throw 'O cadastro local de Lucas não foi encontrado.' }
 $addresses = Invoke-RestMethod "$ApiBase/clientes/$($lucas.id)/enderecos"
 if ($addresses.nome -notcontains 'Trabalho') {
@@ -67,11 +74,12 @@ foreach ($card in @(@{numero='4111111111111111'; final='1111'; bandeira='Visa'},
         numero=$card.numero; codigoSeguranca='123'; bandeira=$card.bandeira; titular='LUCAS PAULINO'; validade='12/39'; preferencial=$false
     }
 }
-# Pedidos históricos são fixtures opt-in, independentes das compras realizadas pela API.
-# JDBC usa o mesmo driver do backend e uma transação; não modifica os registros já preparados.
+# RF0025 — Carga opcional de pedidos históricos.
+# A transação preserva os registros existentes.
 $envFile = Join-Path (Split-Path $PSScriptRoot -Parent) '.env'
 $driver = Get-ChildItem (Join-Path $env:USERPROFILE '.m2/repository/org/postgresql/postgresql/*/postgresql-*.jar') |
     Where-Object Name -Match '^postgresql-[0-9]+\.[0-9]+\.[0-9]+\.jar$' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $driver) { throw 'Execute o Maven do backend para obter o driver PostgreSQL.' }
-& java --class-path $driver.FullName (Join-Path $PSScriptRoot 'PrepararHistoricoLocal.java') $envFile $BancoSchema
+$java = & (Join-Path $PSScriptRoot 'localizar-java.ps1')
+& $java "-Dtechstore.fixture.run=$ExecucaoId" --class-path $driver.FullName (Join-Path $PSScriptRoot 'PrepararHistoricoLocal.java') $envFile $BancoSchema
 if ($LASTEXITCODE -ne 0) { throw 'Não foi possível preparar o histórico local.' }

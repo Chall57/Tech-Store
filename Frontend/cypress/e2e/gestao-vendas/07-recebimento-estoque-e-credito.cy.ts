@@ -10,7 +10,7 @@ describe('Vendas 07 — despacho da troca, recebimento, estoque e cupom', () => 
         cy.request('/api/pedidos/' + pedido.id).its('body.status').should('eq', 'TROCADO')
         const devolvidos = { [pedido.items[0].productId]: 1 }
         conferirEstoque(base, pedido, true, devolvidos)
-        // Repetição de rede não pode gerar um segundo crédito ou uma segunda entrada.
+        // RF0045, RF0054 — Reenvio preserva crédito e reentrada únicos.
         cy.request('PATCH', `/api/trocas/${troca.id}/status`, { status: 'ITEM RECEBIDO', reentradaEstoque: true })
         encerrarTroca(troca)
         conferirCupomTroca(base, pedido, troca)

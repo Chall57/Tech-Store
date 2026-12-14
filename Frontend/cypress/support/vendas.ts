@@ -2,12 +2,13 @@
 import { apiCard, fill, selectProfile, submit } from './data'
 import { abrirFinalizacao, finalizarPedido, iniciarCarrinho, prepararPedido, type BasePedido } from './pedido'
 import type { Cupom, OrderStatus, Pedido, Quote, Troca } from '../../src/services/vendaService'
+import type { MovimentacaoEstoque } from '../../src/services/estoqueService'
 import { localDate } from '../../src/utils/localDate'
 
 export type VendaPreparada = { base: BasePedido; pedido: Pedido }
 export const reais = (valor: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valor)
 
-// Prepara os testes isolados
+// Cria pedido e dados do cenário.
 export function prepararVenda(status: 'EM PROCESSAMENTO' | 'APROVADA' | 'EM TRANSPORTE' | 'ENTREGUE' = 'EM PROCESSAMENTO', recusado = false, varios = false): Cypress.Chainable<VendaPreparada> {
   return prepararPedido().then(base => {
     const cartao: Cypress.Chainable<BasePedido['cartoes'][number]> = recusado ? apiCard(base.cliente.id, '4000000000000002') : cy.wrap(base.cartoes[0])
@@ -54,7 +55,7 @@ export function aguardarPagamento(pedido: Pedido, esperado: 'APROVADA' | 'REPROV
   })
 }
 
-// Prepara o pedido para o teste
+// RN0038 — Aguarda o resultado persistido.
 export function aguardarPagamentoNaApi(pedido: Pedido, esperado = 'APROVADA', tentativas = 100): Cypress.Chainable<Pedido> {
   return cy.request<Pedido>(`/api/pedidos/${pedido.id}`).then(({ body }) => {
     if (body.status === 'EM PROCESSAMENTO' && tentativas > 0)
@@ -70,6 +71,18 @@ export function conferirEstoque(base: BasePedido, pedido: Pedido, aprovado: bool
     cy.request(`/api/produtos/${produto.id}`).then(({ body }) => {
       expect(body.quantidade, produto.nome + ': estoque físico').to.eq(produto.quantidade - (aprovado ? vendido : 0) + (reentradas[produto.id] ?? 0))
       expect(body.reservado, produto.nome + ': reserva liberada').to.eq(0)
+    })
+    cy.request<MovimentacaoEstoque[]>('/api/estoque/movimentacoes?produtoId=' + produto.id).then(({ body }) => {
+      const baixas = body.filter(m => m.tipo === 'VENDA' && m.referenciaId === pedido.id)
+      expect(baixas, '[RF0053][RNF0012] movimento vinculado ao pedido').to.have.length(aprovado && vendido > 0 ? 1 : 0)
+      if (aprovado && vendido > 0) expect(baixas[0].quantidade).to.eq(-vendido)
+      if (reentradas[produto.id]) {
+        cy.request<Troca[]>('/api/trocas?clienteId=' + base.cliente.id).then(({ body: trocas }) => {
+          const ids = new Set(trocas.filter(t => t.orderId === pedido.id && t.productId === produto.id).map(t => t.id))
+          const recebidas = body.filter(m => m.tipo === 'REENTRADA' && m.referenciaId !== null && ids.has(m.referenciaId))
+          expect(recebidas.reduce((sum, m) => sum + m.quantidade, 0), '[RF0054][RNF0012] movimentos vinculados às trocas').to.eq(reentradas[produto.id])
+        })
+      }
     })
   }
 }
@@ -105,7 +118,7 @@ export function solicitarTroca(base: BasePedido, pedido: Pedido, produtoId = ped
   cy.get('.exchange-form').within(() => {
     cy.contains('label', 'Pedido').find('select').should('have.value', pedido.id)
     cy.contains('label', 'Item').find('select').select(produtoId)
-    // Substitui a quantidade sem concatenar dígitos
+    // Seleciona todo o valor antes de digitar.
     cy.contains('label', 'Quantidade').find('input').type('{selectall}' + quantidade).should('have.value', String(quantidade))
     cy.contains('label', 'Motivo').find('select').select('Produto com defeito')
     cy.get('textarea').type('O componente apresentou falha ao ser instalado.')
@@ -186,7 +199,7 @@ export function receberTroca(troca: Troca, reentrada = true) {
 }
 
 export function encerrarTroca(troca: Troca) {
-  // O recebimento conclui a troca
+  // RN0042 — Confere a troca concluída no recebimento.
   cy.contains('tbody tr', troca.id).should('contain', 'TROCADO').and('contain', 'Fluxo concluído')
   return cy.request<Troca[]>('/api/trocas').then(({ body }) => {
     expect(body.find(t => t.id === troca.id)?.statusDrs).to.eq('TROCADO')
@@ -209,7 +222,7 @@ export function conferirCupomTroca(base: BasePedido, pedido: Pedido, troca: Troc
 export function reutilizarCupomTroca(base: BasePedido, troca: Troca) {
   cy.log('[RF0036][RF0037][RF0045] Usa o cupom gerado no recebimento em uma nova compra')
   const novaBase: BasePedido = { ...base, produtos: [] }
-  // Consulta o saldo após a troca
+  // RF0054 — Consulta o saldo com a reentrada.
   for (const produto of base.produtos) {
     cy.request('/api/produtos/' + produto.id).then(({ body }) => { novaBase.produtos.push(body) })
   }

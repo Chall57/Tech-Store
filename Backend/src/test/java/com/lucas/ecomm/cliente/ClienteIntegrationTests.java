@@ -18,13 +18,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest @AutoConfigureMockMvc @ActiveProfiles("integration") @Transactional
 @EnabledIfEnvironmentVariable(named="RUN_DB_TESTS", matches="true")
-class ClienteIntegrationTests {
+class ClienteIntegrationTests extends com.lucas.ecomm.support.IntegracaoPostgres {
+    private final com.lucas.ecomm.support.DadosIntegracao dadosTeste=new com.lucas.ecomm.support.DadosIntegracao();
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired JsonMapper json;
     private Map<String,Object> dados(String cpf, String email) {
         var m=new LinkedHashMap<String,Object>();
-        m.put("nome","Integração Cliente"); m.put("genero","Masculino"); m.put("cpf",cpf); m.put("email",email);
+        m.put("nome","Integração Cliente"); m.put("genero","Masculino"); m.put("cpf",dadosTeste.cpf(cpf)); m.put("email",email);
         m.put("dataNascimento","1998-06-15"); m.put("tipoTelefone","Celular"); m.put("ddd","11"); m.put("telefone","987654321");
         m.put("senha","Teste@2026"); m.put("confirmacaoSenha","Teste@2026");
         m.put("enderecos",List.of(Map.ofEntries(
@@ -64,9 +65,9 @@ class ClienteIntegrationTests {
         mvc.perform(patch("/api/clientes/"+id+"/inativar")).andExpect(jsonPath("$.ativo").value(false));
         assertThat(jdbc.queryForObject("select count(*) from clientes where id=?::uuid",Integer.class,id)).isEqualTo(1);
         mvc.perform(patch("/api/clientes/"+id+"/ativar")).andExpect(jsonPath("$.ativo").value(true));
-        mvc.perform(get("/api/clientes").param("nome","Nome alterado").param("cpf","52998224725")).andExpect(jsonPath("$.length()").value(1));
-        mvc.perform(get("/api/clientes").param("cpf","529.982.247-25")).andExpect(jsonPath("$.length()").value(1));
-        mvc.perform(get("/api/clientes").param("nome","Não existe").param("cpf","52998224725")).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/clientes").param("nome","Nome alterado").param("cpf",dadosTeste.cpf("52998224725"))).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get("/api/clientes").param("cpf",dadosTeste.cpfFormatado("52998224725"))).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get("/api/clientes").param("nome","Não existe").param("cpf",dadosTeste.cpf("52998224725"))).andExpect(jsonPath("$.length()").value(0));
     }
     @Test void duplicidadeEIdentificadorInexistente() throws Exception {
         cadastrar("52998224725","integracao3@techstore.test");
@@ -90,7 +91,7 @@ class ClienteIntegrationTests {
         var card=new LinkedHashMap<String,Object>(Map.of("numero","4111111111111111","codigoSeguranca","123","titular","CLIENTE TESTE","bandeira","Visa","validade","12/39","preferencial",true));
         var result=mvc.perform(post("/api/clientes/"+id+"/cartoes").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(card))).andExpect(status().isCreated()).andExpect(jsonPath("$.numero").doesNotExist()).andExpect(jsonPath("$.codigoSeguranca").doesNotExist()).andReturn();
         assertThat(result.getResponse().getContentAsString()).doesNotContain("4111111111111111");
-        String columns=String.join(",",jdbc.queryForList("select column_name from information_schema.columns where table_schema='techstore_integration' and table_name='cartoes'",String.class));
+        String columns=String.join(",",jdbc.queryForList("select column_name from information_schema.columns where table_schema=current_schema() and table_name='cartoes'",String.class));
         assertThat(columns).doesNotContain("codigo_seguranca","numero");
         assertThat(String.join("",jdbc.queryForList("select alteracoes from auditorias",String.class))).doesNotContain("4111111111111111","codigoSeguranca");
         mvc.perform(post("/api/clientes/"+id+"/cartoes").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(card))).andExpect(status().isConflict());

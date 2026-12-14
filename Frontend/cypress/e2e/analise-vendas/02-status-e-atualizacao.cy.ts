@@ -16,7 +16,7 @@ describe('Análise 02 — critério específico da entrega: somente ENTREGUE', (
   it('[RF0055] repetir os mesmos filtros consulta novamente o servidor após alteração externa, sem cache desatualizado', () => {
     prepararAnalise().then(base => {
       abrirAnalise(); consultarAnalise(base, [0, 2])
-      // Prepara a alteração externa
+      // RN0074 — Prepara a entrega para a próxima consulta.
       cy.request('PATCH', `/api/pedidos/${base.pendente.id}/status`, { status: 'ENTREGUE' }).its('body.status').should('eq', 'ENTREGUE')
       cy.then(() => registrarEntregaNaBase(base))
       consultarAnalise(base, [0, 2])

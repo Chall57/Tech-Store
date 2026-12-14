@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Testes no schema de integração. */
 @SpringBootTest @AutoConfigureMockMvc @ActiveProfiles("integration") @Transactional
 @EnabledIfEnvironmentVariable(named="RUN_DB_TESTS", matches="true")
-class CheckoutIntegrationTests {
+class CheckoutIntegrationTests extends com.lucas.ecomm.support.IntegracaoPostgres {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired JsonMapper json;
@@ -33,11 +33,13 @@ class CheckoutIntegrationTests {
     @Autowired com.lucas.ecomm.venda.repository.PedidoRepository repositoryPedidos;
 
     private JsonNode postJson(String path,Object body,int expected) throws Exception {
+        if(path.equals("/api/produtos")) body=com.lucas.ecomm.support.DadosIntegracao.produto((Map<String,?>)body,jdbc,true);
         var response=mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
             .andExpect(status().is(expected)).andReturn();
         return json.readTree(response.getResponse().getContentAsString());
     }
     private String cliente(String cpf) throws Exception {
+        cpf=com.lucas.ecomm.support.DadosIntegracao.novoCpf();
         return postJson("/api/clientes",Map.ofEntries(
             Map.entry("nome","Compra Integração"),Map.entry("genero","Masculino"),Map.entry("cpf",cpf),
             Map.entry("email",cpf+"@checkout.test"),Map.entry("dataNascimento","1998-06-15"),
@@ -103,12 +105,39 @@ class CheckoutIntegrationTests {
         em.flush();
         assertThat(jdbc.queryForObject("select count(*) from auditorias where operacao='BAIXAR_ESTOQUE' and alteracoes::jsonb->'antes'->>'quantidade'='10' and alteracoes::jsonb->'depois'->>'quantidade'='8' and alteracoes::jsonb->'depois'->>'pedidoId'=?",Integer.class,id)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from auditorias where entidade=? and operacao='UTILIZAR_CUPOM' and alteracoes::jsonb->'antes'->>'utilizado'='false' and alteracoes::jsonb->'depois'->>'utilizado'='true'",Integer.class,"Cupom:"+v)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from movimentacoes_estoque where tipo='VENDA' and referencia_id=?::uuid",Integer.class,id)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from pedidos where cliente_id=?::uuid",Integer.class,c)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select utilizado from cupons where id=?::uuid",Boolean.class,v)).isTrue();
         mvc.perform(get("/api/pedidos/"+id)).andExpect(status().isOk()).andExpect(jsonPath("$.desconto").value(20))
             .andExpect(jsonPath("$.numero").value(numero))
             .andExpect(jsonPath("$.addressSnapshot").value(org.hamcrest.Matchers.containsString("Arujá")));
         assertThat(String.join("",jdbc.queryForList("select alteracoes from auditorias",String.class))).doesNotContain("4111111111111111","5555555555554444","codigoSeguranca");
+    }
+
+    @Test void registraDadosDosFormulariosDeCancelamentoERecebimentoSemDuplicarAuditoria() throws Exception {
+        String c=cliente("52998224725"),p=produto(),a=cartao(c,"4111111111111111");
+        adicionar(c,p,1); var q=orcamento(c,endereco(c),List.of(),200);
+        var cancelado=postJson("/api/clientes/"+c+"/pedidos",compra(endereco(c),List.of(),q,List.of(pagamento(a,114.90))),201).get("id").asString();
+        var motivo=Map.of("status","CANCELADO","motivoCancelamento","Dados de entrega incorretos");
+        for(int n=0;n<2;n++) mvc.perform(patch("/api/clientes/"+c+"/pedidos/"+cancelado+"/status").header("X-Perfil",c)
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(motivo))).andExpect(status().isOk());
+        em.flush();
+        String registro=jdbc.queryForObject("select alteracoes from auditorias where entidade=? and operacao='CANCELAR_PEDIDO_CLIENTE'",String.class,"Pedido:"+cancelado);
+        assertThat(registro).contains("Dados de entrega incorretos");
+        assertThat(reservado(p)).isZero(); assertThat(estoque(p)).isEqualTo(10);
+
+        adicionar(c,p,1); q=orcamento(c,endereco(c),List.of(),200);
+        String entregue=postJson("/api/clientes/"+c+"/pedidos",compra(endereco(c),List.of(),q,List.of(pagamento(a,114.90))),201).get("id").asString();
+        processar(entregue);
+        mvc.perform(patch("/api/pedidos/"+entregue+"/status").contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"EM TRANSPORTE\"}")).andExpect(status().isOk());
+        mvc.perform(patch("/api/clientes/"+c+"/pedidos/"+entregue+"/status").header("X-Perfil",c).contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("status","ENTREGUE","dataRecebimento",java.time.LocalDate.now().plusDays(1).toString())))).andExpect(status().isBadRequest());
+        var dados=Map.of("status","ENTREGUE","dataRecebimento",java.time.LocalDate.now().toString(),"observacoes","Recebido na portaria");
+        for(int n=0;n<2;n++) mvc.perform(patch("/api/clientes/"+c+"/pedidos/"+entregue+"/status").header("X-Perfil",c)
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(dados))).andExpect(status().isOk());
+        em.flush();
+        registro=jdbc.queryForObject("select alteracoes from auditorias where entidade=? and operacao='CONFIRMAR_RECEBIMENTO_CLIENTE' and responsavel=?",String.class,"Pedido:"+entregue,c);
+        assertThat(registro).contains("Recebido na portaria",java.time.LocalDate.now().toString());
     }
     @Test void numeroPublicoUnicoEPersistenteSemAlterarIdentificadoresInternos() throws Exception {
         String c=cliente("52998224725"),p=produto(),a=cartao(c,"4111111111111111");
@@ -219,7 +248,7 @@ class CheckoutIntegrationTests {
         var q=orcamento(c,endereco(c),List.of(),200);
         var pedido=postJson("/api/clientes/"+c+"/pedidos",compra(endereco(c),List.of(),q,List.of(pagamento(a,114.90))),201);
         UUID id=UUID.fromString(pedido.get("id").asString());
-        // Controla o processamento pelo prazo persistido
+        // RN0044 — Usa o prazo persistido no teste.
         jdbc.update("update pedidos set pagamento_agendado_em=now()+interval '1 minute' where id=?",id); em.clear();
         pedidos.processarAgendado(id);
         assertThat(repositoryPedidos.findById(id).orElseThrow().getStatus()).isEqualTo("EM PROCESSAMENTO");

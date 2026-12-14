@@ -5,6 +5,7 @@ export type OrderStatus = 'EM ABERTO' | 'EM PROCESSAMENTO' | 'APROVADA' | 'REPRO
 export type ExchangeStatus = 'TROCA SOLICITADA' | 'TROCA ACEITA' | 'TROCA NEGADA' | 'ITEM ENVIADO' | 'ITEM RECEBIDO' | 'TROCA PROCESSADA'
 export type ExchangeAction = 'TROCA AUTORIZADA' | 'TROCADO'
 export type Pedido = { id: string; numero: number; customerId: string; date: string; total: number; status: OrderStatus; items: CartItem[]; productSummary: string; addressId?: string; addressSnapshot: string; couponCodes?: string[]; payments?: { cardId?: string; amount: number; status: string; brand?: string; lastDigits?: string }[]; subtotal: number; frete: number; desconto: number; creditCouponCode?: string; creditValue: number; creditStatus?: string; expiresAt?: string }
+export type DetalhesPedidoCliente = { motivoCancelamento?: string; dataRecebimento?: string; observacoes?: string }
 export type Troca = { id: string; orderId: string; orderNumber: number; customerId: string; productId?: string; productName: string; quantity?: number; reason?: string; status: ExchangeStatus; carrier?: string; trackingCode?: string; statusDrs: string; couponCode?: string; dispatchDate?: string; reentradaEstoque: boolean; observacoes?: string }
 export type TrocaInput = { orderId: string; productId: string; quantity: number; reason: string }
 export type Cupom = { id: string; code: string; type: string; value: number; validUntil: string; status: string }
@@ -28,7 +29,7 @@ export const vendaService = {
   orcamento: (id: string, data: CheckoutSelection) => api<Quote>(`/clientes/${id}/checkout/orcamento`, { method: 'POST', body: body(data) }),
   finalizar: (id: string, data: CheckoutInput) => api<Pedido>(`/clientes/${id}/pedidos`, { method: 'POST', body: body(data) }),
   statusPedido: (id: string, status: OrderStatus) => api<Pedido>(`/pedidos/${id}/status`, { method: 'PATCH', body: body({ status }) }),
-  statusCliente: (clienteId: string, id: string, status: OrderStatus) => api<Pedido>(`/clientes/${clienteId}/pedidos/${id}/status`, { method: 'PATCH', body: body({ status }) }),
+  statusCliente: (clienteId: string, id: string, status: OrderStatus, detalhes: DetalhesPedidoCliente = {}) => api<Pedido>(`/clientes/${clienteId}/pedidos/${id}/status`, { method: 'PATCH', body: body({ ...detalhes, status }) }),
   adicionar: (id: string, produtoId: string, quantidade: number) => api<CartItem[]>(`/clientes/${id}/carrinho/itens/${produtoId}`, { method: 'POST', body: body({ quantidade }) }),
   quantidade: (id: string, produtoId: string, quantidade: number) => api<CartItem[]>(`/clientes/${id}/carrinho/itens/${produtoId}`, { method: 'PUT', body: body({ quantidade }) }),
 }

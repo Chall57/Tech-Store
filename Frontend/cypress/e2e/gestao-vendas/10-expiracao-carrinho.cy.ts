@@ -7,7 +7,7 @@ describe('Vendas 10 — prazo do bloqueio e expiração real', () => {
     prepararPedido().then(base => {
       iniciarCarrinho(base, true)
       cy.contains('a', /^Finalizar compra$/).should('have.attr', 'aria-disabled', 'false')
-      // Altera o prazo dos dados de teste
+      // RN0044 — Antecipa o prazo da reserva de teste.
       cy.task('condicionarVenda', { clienteId: base.cliente.id, operacao: 'prazo', valor: -1 }).its('aplicado').should('eq', true)
       cy.reload()
       cy.get('.cart-line').should('not.exist')

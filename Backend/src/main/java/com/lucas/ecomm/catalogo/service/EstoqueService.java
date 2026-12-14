@@ -13,8 +13,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class EstoqueService {
     private final EstoqueRepository estoques; private final EntradaEstoqueRepository entradas;
     private final FornecedorRepository fornecedores; private final ProdutoService produtos; private final AuditoriaService auditoria;
-    public EstoqueService(EstoqueRepository estoques,EntradaEstoqueRepository entradas,FornecedorRepository fornecedores,ProdutoService produtos,AuditoriaService auditoria) {
+    private final RegistroEntradaEstoqueService registro;
+    public EstoqueService(EstoqueRepository estoques,EntradaEstoqueRepository entradas,FornecedorRepository fornecedores,ProdutoService produtos,AuditoriaService auditoria,RegistroEntradaEstoqueService registro) {
         this.estoques=estoques; this.entradas=entradas; this.fornecedores=fornecedores; this.produtos=produtos; this.auditoria=auditoria;
+        this.registro=registro;
     }
     public record Fornecedor(UUID id,String nome) {}
     public record CadastroFornecedor(@NotBlank @Size(max=150) String nome) {}
@@ -33,13 +35,9 @@ public class EstoqueService {
     @Transactional public Resposta entrar(Entrada r) {
         var e=estoques.bloquear(r.produtoId()).orElseThrow(()->RegraException.inexistente("Estoque do produto não encontrado."));
         var p=produtos.exigir(r.produtoId());
-        var f=fornecedores.findById(r.fornecedorId()).orElseThrow(()->RegraException.inexistente("Fornecedor não encontrado."));
-        var antes=produtos.consultar(p.getId()); var entrada=new EntradaEstoqueModel(); entrada.setProduto(p); entrada.setFornecedor(f);
-        entrada.setQuantidade(r.quantidade()); entrada.setCustoUnitario(r.custoUnitario()); entrada.setDataEntrada(r.dataEntrada()); entradas.saveAndFlush(entrada);
-        var maior=entradas.maiorCusto(p.getId()).max(p.getCusto());
-        p.setCusto(maior); p.setPreco(maior.multiply(BigDecimal.ONE.add(p.getGrupoPrecificacao().getMargemMinima().movePointLeft(2))).setScale(2,RoundingMode.CEILING));
-        e.setQuantidade(Math.addExact(e.getQuantidade(),r.quantidade())); estoques.flush();
+        var antes=produtos.consultar(p.getId());
+        var entrada=registro.registrar(p,e,r.fornecedorId(),r.quantidade(),r.custoUnitario(),r.dataEntrada());
         auditoria.registrar("ENTRADA_ESTOQUE","Produto:"+p.getId(),antes,produtos.consultar(p.getId()));
-        var result=resposta(entrada); auditoria.registrar("CADASTRAR","EntradaEstoque:"+entrada.getId(),null,result); return result;
+        return resposta(entrada);
     }
 }

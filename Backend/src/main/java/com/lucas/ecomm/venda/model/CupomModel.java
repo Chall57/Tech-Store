@@ -19,7 +19,7 @@ public class CupomModel extends BaseModel {
     private LocalDate validade;
     @Column(nullable=false)
     private boolean utilizado;
-    // Libera o crédito após a aprovação
+    // RN0036 — Libera o crédito após aprovação.
     public enum Liberacao { LIBERADO, PENDENTE, INVALIDADO }
     @Enumerated(EnumType.STRING) @Column(nullable=false, length=12)
     private Liberacao liberacao=Liberacao.LIBERADO;

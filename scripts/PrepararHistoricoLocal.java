@@ -7,10 +7,12 @@ import java.sql.*;
 import java.time.*;
 import java.util.*;
 
-/** Fixtures locais opt-in. Não implementa checkout nem executa cobranças ou trocas reais. */
+/** RF0025 — Carga fictícia do histórico da conta. */
 class PrepararHistoricoLocal {
+    static final String EXECUCAO=System.getProperty("techstore.fixture.run","");
+    static String email(String valor) { return EXECUCAO.isBlank()?valor:"cypress-"+EXECUCAO+"-"+valor; }
     private static UUID id(String name) {
-        return UUID.nameUUIDFromBytes(("techstore:lucas:fixture:v1:" + name).getBytes(StandardCharsets.UTF_8));
+        return UUID.nameUUIDFromBytes(("techstore:lucas:fixture:v1:" + (EXECUCAO.isBlank()?"":EXECUCAO+":") + name).getBytes(StandardCharsets.UTF_8));
     }
     private static int insert(Connection db, String sql, Object... params) throws SQLException {
         try (var query = db.prepareStatement(sql)) {
@@ -19,6 +21,10 @@ class PrepararHistoricoLocal {
         }
     }
     private static UUID lookup(Connection db, String sql, Object... params) throws SQLException {
+        for(int i=0;i<params.length;i++) if(params[i] instanceof String value) {
+            if(value.endsWith("@techstore.test")) params[i]=email(value);
+            else if(!EXECUCAO.isBlank()&&sql.contains("FROM produtos WHERE nome")) params[i]=value+" ["+EXECUCAO+"]";
+        }
         try (var query = db.prepareStatement(sql)) {
             for (int i = 0; i < params.length; i++) query.setObject(i + 1, params[i]);
             try (var rows = query.executeQuery()) {
@@ -43,6 +49,7 @@ class PrepararHistoricoLocal {
     }
     private static UUID coupon(Connection db, String key, UUID customer, String code, String type, BigDecimal value, boolean used) throws SQLException {
         UUID coupon = id(key);
+        if(!EXECUCAO.isBlank()) code=code+"-"+EXECUCAO;
         insert(db, """
             INSERT INTO cupons(id,cliente_id,codigo,tipo,valor,validade,utilizado)
             VALUES(?,?,?,?,?,CURRENT_DATE + 365,?) ON CONFLICT(id) DO NOTHING
@@ -53,7 +60,7 @@ class PrepararHistoricoLocal {
     private static UUID order(Connection db, String key, UUID customer, UUID address, UUID product, String status, int days, BigDecimal discount) throws SQLException {
         UUID order = id(key);
         BigDecimal price = price(db, product);
-        // Nome, preço e endereço são snapshots históricos, independentes de alterações cadastrais.
+        // Registra nome, preço e endereço da compra.
         insert(db, """
             INSERT INTO pedidos(id,cliente_id,endereco_id,endereco_entrega,total,subtotal,frete,desconto,status,criado_em,atualizado_em)
             SELECT ?,?,e.id,concat(e.tipo_logradouro,' ',e.logradouro,', ',e.numero,' - ',e.bairro,' - ',e.cidade,'/',e.estado,' - CEP ',e.cep),?,?,0,?,?,
@@ -93,8 +100,8 @@ class PrepararHistoricoLocal {
             try {
                 insert(db, "SET LOCAL search_path TO " + args[1]); // enum fechado validado acima
                 UUID lucas = lookup(db, "SELECT id FROM clientes WHERE email=?", "lucas.paulino@techstore.test");
-                insert(db,"UPDATE clientes SET perfil_selecionavel=true WHERE id=? AND NOT perfil_selecionavel",lucas);
-                // Serializa reexecuções concorrentes do preparador, sem bloquear outros clientes.
+                insert(db,"UPDATE clientes SET perfil_selecionavel=? WHERE id=? AND perfil_selecionavel IS DISTINCT FROM ?",EXECUCAO.isBlank(),lucas,EXECUCAO.isBlank());
+                // Serializa reexecuções da carga.
                 lookup(db, "SELECT id FROM clientes WHERE id=? FOR UPDATE", lucas);
                 UUID address = lookup(db, "SELECT id FROM enderecos WHERE cliente_id=? AND entrega ORDER BY criado_em,id LIMIT 1", lucas);
                 UUID visa = lookup(db, "SELECT id FROM cartoes WHERE cliente_id=? AND ultimos_digitos='1111' ORDER BY criado_em,id LIMIT 1", lucas);
@@ -134,7 +141,7 @@ class PrepararHistoricoLocal {
                 insert(db,"UPDATE trocas SET status_drs='TROCADO' WHERE id=? AND status='TROCA PROCESSADA' AND status_drs='EM TROCA'",id("troca-processada"));
                 activity(db, "troca-enviada", lucas, "ITEM_ENVIADO", "Troca:" + id("troca-processada"), 12);
                 activity(db, "troca-processada", lucas, "TROCA_PROCESSADA", "Troca:" + id("troca-processada"), 5);
-                // Verifica o saldo de cada fixture; inclui cartões múltiplos e cupom aplicado.
+                // RN0034, RN0035 — Confere a composição dos pagamentos.
                 try (var query = db.prepareStatement("""
                     SELECT p.id FROM pedidos p LEFT JOIN pagamentos pg ON pg.pedido_id=p.id
                     WHERE p.id IN (?,?,?,?) GROUP BY p.id,p.total,p.desconto HAVING coalesce(sum(pg.valor),0) <> p.total-p.desconto

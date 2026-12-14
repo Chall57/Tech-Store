@@ -9,7 +9,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Fila persistente de pagamentos. */
+/** RN0037, RN0038 — Processamento agendado. */
 @Component @EnableScheduling @Profile("!test & !integration")
 public class PagamentoScheduler {
     private final PedidoRepository pedidos;
@@ -21,7 +21,7 @@ public class PagamentoScheduler {
         for(var id:pedidos.pagamentosPendentes(Instant.now(),PageRequest.of(0,25))) {
             try { service.processarAgendado(id); }
             catch(Exception erro) {
-                // Mantém o pedido na fila após falha
+                // Preserva o agendamento para nova tentativa.
                 LoggerFactory.getLogger(getClass()).warn("Falha no processamento automático do pedido {}: {}",id,erro.getClass().getSimpleName());
             }
         }

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { MockAiChat } from './MockAiChat'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { AiChat } from './AiChat'
 import { ApiFeedback } from './ApiFeedback'
 import { Alert } from '@mui/material'
 import { useDemoStore } from '../context/DemoContext'
@@ -30,7 +30,6 @@ function customerInitials(name?: string) {
 }
 
 export function StoreLayout() {
-  const location = useLocation()
   const navigate = useNavigate()
   const [searchTerm, setSearchTerm] = useState('')
   const { activeCustomerId, customers, cart, notification, clearNotification } = useDemoStore()
@@ -75,7 +74,7 @@ export function StoreLayout() {
         </nav>
       </header>
       <main className="store-content"><ApiFeedback /><Outlet /></main>
-      {location.pathname === '/' && <MockAiChat />}
+      <AiChat />
       {notification && <div className={`demo-notification demo-notification--${notification.tone}`} role="status"><span>{notification.message}</span><button type="button" onClick={clearNotification} aria-label="Fechar notificação">×</button></div>}
       <footer className="store-footer">
         <div className="page-width store-footer__grid">

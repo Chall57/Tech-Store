@@ -83,7 +83,7 @@ public class CartaoService {
         }
         model.setCliente(cliente); model.setBandeira(bandeira); model.setTitular(r.titular().strip()); model.setValidade(r.validade());
         if(r.preferencial()||repository.findByClienteIdOrderByCriadoEmAsc(clienteId).isEmpty()) preferir(clienteId,model);
-        // Mantém um cartão preferencial
+        // RF0027 — Mantém um cartão preferencial.
         repository.saveAndFlush(model); var depois=CartaoResponse.de(model);
         auditoria.registrar(id==null?"CADASTRAR":"ALTERAR","Cartao:"+model.getId(),antes,depois); return depois;
     }

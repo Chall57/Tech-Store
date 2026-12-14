@@ -3,7 +3,10 @@ import com.lucas.ecomm.catalogo.model.ProdutoModel;
 import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
 import java.util.*;
-public interface ProdutoRepository extends JpaRepository<ProdutoModel, UUID> {
+public interface ProdutoRepository extends JpaRepository<ProdutoModel, UUID>, JpaSpecificationExecutor<ProdutoModel> {
+    boolean existsByCodigoBarrasAndIdNot(String codigoBarras,UUID id);
+    @Override @EntityGraph(attributePaths={"grupoPrecificacao","categorias"})
+    List<ProdutoModel> findAll(org.springframework.data.jpa.domain.Specification<ProdutoModel> filtros,org.springframework.data.domain.Sort ordem);
     @EntityGraph(attributePaths={"grupoPrecificacao","categorias"})
     List<ProdutoModel> findAllByOrderByCriadoEmDescIdAsc();
     @Query("""

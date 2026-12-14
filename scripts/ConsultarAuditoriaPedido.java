@@ -6,13 +6,15 @@ import java.util.*;
 class ConsultarAuditoriaPedido {
     public static void main(String[] args) throws Exception {
         UUID cliente=UUID.fromString(args[1]), pedido=UUID.fromString(args[2]);
+        String schema=args.length>3?args[3]:"techstore_e2e";
+        if(!Set.of("public","techstore_e2e").contains(schema)) throw new IllegalArgumentException("Schema inválido.");
         var settings=new Properties();
         try(var reader=Files.newBufferedReader(Path.of(args[0]))) { settings.load(reader); }
         String url=settings.getProperty("DB_URL", "");
         if(!url.startsWith("jdbc:postgresql://localhost:5432/")&&!url.startsWith("jdbc:postgresql://127.0.0.1:5432/"))
             throw new IllegalArgumentException("A auditoria de testes requer PostgreSQL local.");
         try(var db=DriverManager.getConnection(url,settings.getProperty("DB_USERNAME"),settings.getProperty("DB_PASSWORD"))) {
-            db.setReadOnly(true); db.setSchema("techstore_e2e");
+            db.setReadOnly(true); db.setSchema(schema);
             try(var query=db.prepareStatement("""
                 SELECT json_build_object('pedidoId',?, 'auditorias',coalesce(json_agg(json_build_object(
                     'data',criado_em,'responsavel',responsavel,'operacao',operacao,'entidade',entidade,

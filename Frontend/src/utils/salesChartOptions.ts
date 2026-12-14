@@ -3,7 +3,7 @@ import type { AnaliseVendas } from '../services/analiseService'
 
 export const formatSalesCurrency = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
-// Configuração do gráfico
+// RNF0043 a RNF0046 — Linhas, moeda, legenda e tooltip.
 export function salesChartOptions(data: AnaliseVendas, fontIncrease = 0): EChartsCoreOption {
   return {
     animationDuration: 220, animationDurationUpdate: 180,

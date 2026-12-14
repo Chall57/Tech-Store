@@ -15,6 +15,21 @@ public class ProdutoModel extends BaseModel {
     private String descricao;
     @Column(length=500)
     private String imagem;
+    @Column(nullable=false, precision=10, scale=2) private BigDecimal alturaCm;
+    @Column(nullable=false, precision=10, scale=2) private BigDecimal larguraCm;
+    @Column(nullable=false, precision=10, scale=2) private BigDecimal profundidadeCm;
+    @Column(nullable=false, precision=10, scale=3) private BigDecimal pesoKg;
+    @Column(nullable=false, length=64, unique=true) private String codigoBarras;
+    public BigDecimal getAlturaCm() { return alturaCm; }
+    public void setAlturaCm(BigDecimal value) { alturaCm=value; }
+    public BigDecimal getLarguraCm() { return larguraCm; }
+    public void setLarguraCm(BigDecimal value) { larguraCm=value; }
+    public BigDecimal getProfundidadeCm() { return profundidadeCm; }
+    public void setProfundidadeCm(BigDecimal value) { profundidadeCm=value; }
+    public BigDecimal getPesoKg() { return pesoKg; }
+    public void setPesoKg(BigDecimal value) { pesoKg=value; }
+    public String getCodigoBarras() { return codigoBarras; }
+    public void setCodigoBarras(String value) { codigoBarras=value; }
     @Column(nullable=false, precision=12, scale=2)
     private BigDecimal preco;
     @Column(nullable=false, precision=12, scale=2)

@@ -1,6 +1,7 @@
 package com.lucas.ecomm.venda.service;
 
 import com.lucas.ecomm.venda.dto.CheckoutRequest;
+import com.lucas.ecomm.venda.dto.AtualizarPedidoClienteRequest;
 import com.lucas.ecomm.venda.model.*;
 import com.lucas.ecomm.venda.repository.*;
 import com.lucas.ecomm.cliente.model.*;
@@ -10,6 +11,7 @@ import com.lucas.ecomm.cliente.service.EnderecoService;
 import com.lucas.ecomm.cliente.service.CartaoService;
 import com.lucas.ecomm.cliente.dto.EnderecoRequest;
 import com.lucas.ecomm.catalogo.repository.EstoqueRepository;
+import com.lucas.ecomm.catalogo.service.MovimentacaoEstoqueService;
 import com.lucas.ecomm.shared.api.RegraException;
 import com.lucas.ecomm.shared.service.AuditoriaService;
 import jakarta.validation.constraints.NotNull;
@@ -35,12 +37,14 @@ public class PedidoService {
     private final ConsultaVendaService consultas; private final AuditoriaService auditoria;
     private final EnderecoService enderecoService; private final CartaoService cartaoService;
     private final Duration atrasoPagamento;
+    private final MovimentacaoEstoqueService movimentacoes;
     private static final BigDecimal ZERO=new BigDecimal("0.00");
     public PedidoService(ClienteService clientes,CarrinhoService carrinho,ItemCarrinhoRepository itensCarrinho,
         CarrinhoRepository carrinhos,EnderecoRepository enderecos,CartaoRepository cartoes,CupomRepository cupons,
         PedidoRepository pedidos,ItemPedidoRepository itens,PagamentoRepository pagamentos,PedidoCupomRepository aplicados,
         EstoqueRepository estoques,FreteService frete,ProcessadorPagamento processador,ConsultaVendaService consultas,AuditoriaService auditoria,
-        EnderecoService enderecoService,CartaoService cartaoService,@Value("${app.pagamento.atraso-ms:5000}") long atrasoMs) {
+        EnderecoService enderecoService,CartaoService cartaoService,@Value("${app.pagamento.atraso-ms:5000}") long atrasoMs,MovimentacaoEstoqueService movimentacoes) {
+        this.movimentacoes=movimentacoes;
         this.clientes=clientes; this.carrinho=carrinho; this.itensCarrinho=itensCarrinho; this.carrinhos=carrinhos;
         this.enderecos=enderecos; this.cartoes=cartoes; this.cupons=cupons; this.pedidos=pedidos; this.itens=itens;
         this.pagamentos=pagamentos; this.aplicados=aplicados; this.estoques=estoques; this.frete=frete;
@@ -138,7 +142,7 @@ public class PedidoService {
         p.setSubtotal(q.subtotal()); p.setFrete(q.frete()); p.setDesconto(q.desconto()); p.setTotal(q.totalCompra());
         p.setExcedenteCupons(q.creditoTroca()); p.setStatus("EM PROCESSAMENTO"); p.setControlaEstoque(true);
         p.setPagamentoAgendadoEm(Instant.now().plus(atrasoPagamento));
-        // RN0044
+        // RF0038, RN0044 — Preserva o prazo da reserva.
         p.setChaveOperacao(r.chaveOperacao()); p.setExpiraEm(q.expiresAt()); pedidos.saveAndFlush(p);
         for(var item:lista) {
             var i=new ItemPedidoModel(); i.setPedido(p); i.setProduto(item.getProduto()); i.setNomeProduto(item.getProduto().getNome());
@@ -153,18 +157,18 @@ public class PedidoService {
             pg.setValor(pag.valor()); pg.setStatus("PENDENTE");
             pg.setBandeira(c.getBandeira().getNome()); pg.setCartaoFinal(c.getUltimosDigitos()); pg.setCartaoValidade(c.getValidade()); pagamentos.save(pg);
         }
-        // RN0036
+        // RN0036 — Prepara cupom pelo excedente.
         gerarCredito(p);
         BigDecimal restante=q.desconto();
         for(var c:vouchers) {
-            // Distribui centavos proporcionalmente
+            // RN0035 — Rateia centavos entre os cupons.
             BigDecimal proporcao=c.getValor().multiply(q.desconto()).divide(vouchers.stream().map(CupomModel::getValor).reduce(ZERO,BigDecimal::add),2,java.math.RoundingMode.DOWN);
             BigDecimal utilizado=c==vouchers.getLast()?restante:proporcao; restante=restante.subtract(utilizado);
             if(utilizado.signum()>0) aplicados.save(new PedidoCupomModel(p,c,utilizado));
             var antesCupom=Map.of("clienteId",clienteId,"utilizado",c.getUtilizado()); c.setUtilizado(true);
             auditoria.registrar("UTILIZAR_CUPOM","Cupom:"+c.getId(),antesCupom,Map.of("clienteId",clienteId,"pedidoId",p.getId(),"codigo",c.getCodigo(),"utilizado",true));
         }
-        // Transfere a reserva ao pedido
+        // RF0038, RN0044 — Transfere a reserva ao pedido.
         itensCarrinho.deleteAll(lista); itensCarrinho.flush(); carrinhos.findByClienteId(clienteId).ifPresent(c->c.setExpiraEm(null));
         itens.flush(); pagamentos.flush(); aplicados.flush();
         var resultado=consultas.consultar(p.getId()); auditoria.registrar("FINALIZAR_COMPRA","Pedido:"+p.getId(),null,resultado);
@@ -176,7 +180,8 @@ public class PedidoService {
         return pedidos.bloquear(id).orElseThrow();
     }
     private void movimentarReserva(PedidoModel p,boolean aprovado) {
-        if(!p.getControlaEstoque()) return; // Histórico sem reserva controlada
+        if(!p.getControlaEstoque()) return; // Ignora pedidos históricos sem reserva.
+        if(aprovado) movimentacoes.preparar(MovimentacaoEstoqueService.Tipo.VENDA,p.getId(),null,null);
         for(var i:itens.findByPedidoId(p.getId()).stream().sorted(Comparator.comparing(i->i.getProduto().getId())).toList()) {
             var e=estoques.bloquear(i.getProduto().getId()).orElseThrow();
             if(e.getReservado()<i.getQuantidade()) throw RegraException.conflito("Reserva de estoque inconsistente. O pedido não foi alterado.");
@@ -186,9 +191,10 @@ public class PedidoService {
             auditoria.registrar(aprovado?"BAIXAR_ESTOQUE":"LIBERAR_RESERVA","Estoque:"+e.getId(),antes,
                 Map.of("produtoId",i.getProduto().getId(),"quantidade",e.getQuantidade(),"reservado",e.getReservado(),"clienteId",p.getCliente().getId(),"pedidoId",p.getId()));
         }
+        if(aprovado) movimentacoes.limpar();
     }
     private void devolverCupons(PedidoModel p) {
-        // Compatibilidade com créditos antigos
+        // Impede devolver crédito já utilizado.
         if(p.getCupomSaldo()!=null&&p.getCupomSaldo().getUtilizado())
             throw RegraException.conflito("Crédito deste pedido já utilizado. A devolução não pode duplicar saldo.");
         for(var a:aplicados.findByPedidoId(p.getId()).stream().sorted(Comparator.comparing(a->a.getCupom().getId())).toList()) {
@@ -210,15 +216,15 @@ public class PedidoService {
     }
     public void processarAgendado(UUID id) {
         var p=bloquear(id);
-        // Bloqueia o pedido durante o processamento
+        // Processa somente pedidos com prazo atingido.
         if(p.getStatus().equals("EM PROCESSAMENTO")&&p.getPagamentoAgendadoEm()!=null&&!p.getPagamentoAgendadoEm().isAfter(Instant.now())) processar(id);
     }
     public ConsultaVendaService.Pedido processar(UUID id) {
         var p=bloquear(id);
-        if(!p.getStatus().equals("EM PROCESSAMENTO")) return consultas.consultar(id); // Retentativa idempotente
+        if(!p.getStatus().equals("EM PROCESSAMENTO")) return consultas.consultar(id); // Reenvio idempotente.
         if(p.getExpiraEm()!=null&&!p.getExpiraEm().isAfter(Instant.now())) return recusar(p,"REPROVADA");
         assegurarReserva(p);
-        // RN0037
+        // RN0037 — Revalida os cupons na aprovação.
         for(var aplicado:aplicados.findByPedidoId(id).stream().sorted(Comparator.comparing(a->a.getCupom().getId())).toList()) {
             var cupom=cupons.bloquear(aplicado.getCupom().getId()).orElseThrow();
             if(!cupom.getUtilizado()||cupom.getLiberacao()!=CupomModel.Liberacao.LIBERADO||cupom.getValidade().isBefore(LocalDate.now())
@@ -226,7 +232,7 @@ public class PedidoService {
         }
         var lista=pagamentos.findByPedidoId(id); boolean aprovado=true;
         for(var pg:lista) {
-            // Usa o cartão registrado na compra
+            // RN0037 — Usa os dados da compra.
             var c=new CartaoModel(); var cadastrado=pg.getCartao();
             c.setUltimosDigitos(pg.getCartaoFinal()!=null?pg.getCartaoFinal():cadastrado==null?null:cadastrado.getUltimosDigitos());
             c.setValidade(pg.getCartaoValidade()!=null?pg.getCartaoValidade():cadastrado==null?null:cadastrado.getValidade());
@@ -247,7 +253,7 @@ public class PedidoService {
         auditoria.registrar("APROVAR_PAGAMENTO","Pedido:"+id,antes,depois); return depois;
     }
     private void assegurarReserva(PedidoModel p) {
-        // Bloqueia o estoque antes dos cupons
+        // Ordem dos locks: estoque antes dos cupons.
         for(var item:itens.findByPedidoId(p.getId()).stream().sorted(Comparator.comparing(i->i.getProduto().getId())).toList()) {
             var e=estoques.bloquear(item.getProduto().getId()).orElseThrow();
             if(p.getControlaEstoque()) continue;
@@ -285,11 +291,21 @@ public class PedidoService {
         p.setStatus(status); pedidos.flush(); var depois=consultas.consultar(id);
         auditoria.registrar("ALTERAR_STATUS","Pedido:"+id,antes,depois); return depois;
     }
-    public ConsultaVendaService.Pedido statusCliente(UUID clienteId,UUID id,String status) {
+    public ConsultaVendaService.Pedido statusCliente(UUID clienteId,UUID id,AtualizarPedidoClienteRequest r) {
         var p=bloquear(id);
         if(!p.getCliente().getId().equals(clienteId)) throw RegraException.inexistente("Pedido não encontrado para este cliente.");
-        if(!Set.of("CANCELADO","ENTREGUE").contains(status)) throw RegraException.invalido("Ação de cliente inválida.");
-        return status(id,status);
+        if(!Set.of("CANCELADO","ENTREGUE").contains(r.status())) throw RegraException.invalido("Ação de cliente inválida.");
+        String anterior=p.getStatus();
+        var resultado=status(id,r.status());
+        if(!anterior.equals(resultado.status())) {
+            var detalhes=new LinkedHashMap<String,Object>(); detalhes.put("clienteId",clienteId); detalhes.put("status",resultado.status());
+            if(r.motivoCancelamento()!=null&&!r.motivoCancelamento().isBlank()) detalhes.put("motivoCancelamento",r.motivoCancelamento().strip());
+            if(r.dataRecebimento()!=null) detalhes.put("dataRecebimento",r.dataRecebimento());
+            if(r.observacoes()!=null&&!r.observacoes().isBlank()) detalhes.put("observacoes",r.observacoes().strip());
+            if(detalhes.size()>2) auditoria.registrar(r.status().equals("ENTREGUE")?"CONFIRMAR_RECEBIMENTO_CLIENTE":"CANCELAR_PEDIDO_CLIENTE",
+                "Pedido:"+id,Map.of("status",anterior),detalhes);
+        }
+        return resultado;
     }
     public void expirar(UUID id) {
         var p=bloquear(id);

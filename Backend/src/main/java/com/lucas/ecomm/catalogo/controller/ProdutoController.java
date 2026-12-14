@@ -11,12 +11,12 @@ import org.springframework.web.bind.annotation.*;
 public class ProdutoController {
     private final ProdutoService service; private final CartaoService cartoes;
     public ProdutoController(ProdutoService service, CartaoService cartoes) { this.service=service; this.cartoes=cartoes; }
-    @GetMapping("/produtos") public List<ProdutoResponse> listar() { return service.listar(); }
+    @GetMapping("/produtos") public List<ProdutoResponse> listar(@RequestParam Map<String,String> filtros) { return service.listar(filtros); }
     @GetMapping("/produtos/{id}") public ProdutoResponse consultar(@PathVariable UUID id) { return service.consultar(id); }
-    @PostMapping("/produtos") public ResponseEntity<ProdutoResponse> cadastrar(@Valid @RequestBody ProdutoRequest request) {
-        var p=service.salvar(null,request); return ResponseEntity.created(URI.create("/api/produtos/"+p.id())).body(p);
+    @PostMapping("/produtos") public ResponseEntity<ProdutoResponse> cadastrar(@Valid @RequestBody ProdutoRequest request,@RequestHeader(value="X-Perfil",defaultValue="VISITANTE") String perfil) {
+        var p=service.salvar(null,request,perfil); return ResponseEntity.created(URI.create("/api/produtos/"+p.id())).body(p);
     }
-    @PutMapping("/produtos/{id}") public ProdutoResponse alterar(@PathVariable UUID id,@Valid @RequestBody ProdutoRequest request) { return service.salvar(id,request); }
+    @PutMapping("/produtos/{id}") public ProdutoResponse alterar(@PathVariable UUID id,@Valid @RequestBody ProdutoRequest request,@RequestHeader(value="X-Perfil",defaultValue="VISITANTE") String perfil) { return service.salvar(id,request,perfil); }
     @GetMapping("/dominios/catalogo") public Map<String,List<ProdutoResponse.Dominio>> dominios() { return service.dominios(); }
     @GetMapping("/dominios/bandeiras") public List<String> bandeiras() { return cartoes.bandeiras(); }
 }

@@ -55,7 +55,7 @@ public class ConsultaVendaService {
         var lista=clienteId==null?pedidos.findAllByOrderByCriadoEmDesc():pedidos.findByClienteIdOrderByCriadoEmDesc(clienteId);
         if(lista.isEmpty()) return List.of();
         var ids=lista.stream().map(PedidoModel::getId).toList();
-        // Carrega os dados dos pedidos em lote
+        // RF0025 — Carrega as transações em lote.
         var produtos=itens.findByPedidoIdIn(ids).stream().collect(java.util.stream.Collectors.groupingBy(i->i.getPedido().getId()));
         var vouchers=cuponsAplicados.findByPedidoIdIn(ids).stream().collect(java.util.stream.Collectors.groupingBy(a->a.getPedido().getId()));
         var valores=pagamentos.findByPedidoIdIn(ids).stream().collect(java.util.stream.Collectors.groupingBy(pg->pg.getPedido().getId()));

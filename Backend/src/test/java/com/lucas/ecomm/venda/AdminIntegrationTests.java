@@ -19,9 +19,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest @AutoConfigureMockMvc @ActiveProfiles("integration") @Transactional
 @EnabledIfEnvironmentVariable(named="RUN_DB_TESTS",matches="true")
-class AdminIntegrationTests {
+class AdminIntegrationTests extends com.lucas.ecomm.support.IntegracaoPostgres {
     @Autowired MockMvc mvc; @Autowired JdbcTemplate jdbc; @Autowired JsonMapper json; @Autowired EntityManager em;
     JsonNode postJson(String path,Object body,int status) throws Exception {
+        if(path.equals("/api/produtos")) body=com.lucas.ecomm.support.DadosIntegracao.produto((Map<String,?>)body,jdbc,true);
         return json.readTree(mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
             .andExpect(status().is(status)).andReturn().getResponse().getContentAsString());
     }
@@ -31,13 +32,19 @@ class AdminIntegrationTests {
     }
     String cliente() throws Exception {
         return postJson("/api/clientes",Map.ofEntries(Map.entry("nome","Admin Integração"),Map.entry("genero","Não informado"),
-            Map.entry("cpf","52998224725"),Map.entry("email","admin-integracao@techstore.test"),Map.entry("dataNascimento","1998-06-15"),
+            Map.entry("cpf",com.lucas.ecomm.support.DadosIntegracao.novoCpf()),Map.entry("email","admin-integracao@techstore.test"),Map.entry("dataNascimento","1998-06-15"),
             Map.entry("tipoTelefone","Celular"),Map.entry("ddd","11"),Map.entry("telefone","987654321"),Map.entry("senha","Teste@2026"),Map.entry("confirmacaoSenha","Teste@2026"),
             Map.entry("enderecos",List.of(Map.ofEntries(Map.entry("nome","Casa"),Map.entry("tipoResidencia","Casa"),Map.entry("tipoLogradouro","Rua"),
                 Map.entry("logradouro","Teste"),Map.entry("numero","1"),Map.entry("bairro","Centro"),Map.entry("cep","07400000"),Map.entry("cidade","Arujá"),
                 Map.entry("estado","SP"),Map.entry("pais","Brasil"),Map.entry("residencial",true),Map.entry("entrega",true),Map.entry("cobranca",true))))),201).get("id").asString();
     }
-    UUID categoria(String name) { return jdbc.queryForObject("select id from categorias where nome=?",UUID.class,name); }
+    private final String marcador=UUID.randomUUID().toString();
+    private final Map<String,UUID> categoriasTeste=new HashMap<>();
+    UUID categoria(String name) {
+        return categoriasTeste.computeIfAbsent(name,n->{
+            var id=UUID.randomUUID(); jdbc.update("insert into categorias(id,nome) values(?,?)",id,n+" · "+marcador); return id;
+        });
+    }
     String produto() throws Exception {
         return postJson("/api/produtos",Map.of("nome","Produto Admin Teste","marca","Teste","descricao","Produto real para testes",
             "preco",100,"custo",50,"quantidade",10,"ativo",true,"grupoPrecificacaoId",jdbc.queryForObject("select id from grupos_precificacao where nome='Padrão'",UUID.class),
@@ -67,7 +74,7 @@ class AdminIntegrationTests {
         assertThat(data.get("series").get(1).get("valores").get(0).asDouble()).isZero();
         assertThat(data.get("series").get(1).get("valores").get(1).asDouble()).isZero();
         assertThat(data.get("series").get(1).get("valores").get(2).asDouble()).isEqualTo(100);
-        // Preserva a categoria histórica
+        // RN0071 — Conserva a categoria da venda.
         jdbc.update("delete from produto_categorias where produto_id=?::uuid",p);
         mvc.perform(get("/api/analises/vendas").header("X-Perfil","ADMIN").param("inicio","2026-01-01").param("fim","2026-03-31").param("categorias",categoria("Placas de vídeo").toString()))
             .andExpect(status().isOk()).andExpect(jsonPath("$.series[0].valores[0]").value(0));
@@ -91,12 +98,13 @@ class AdminIntegrationTests {
         mvc.perform(get("/api/analises/vendas").header("X-Perfil","ADMIN").param("inicio","2026-01-01").param("fim","2026-01-31").param("categorias",UUID.randomUUID().toString())).andExpect(status().isNotFound());
         var csv=mvc.perform(get("/api/analises/vendas/exportacao").header("X-Perfil","ADMIN").param("inicio","2026-01-01").param("fim","2026-01-31").param("categorias",cat))
             .andExpect(status().isOk()).andExpect(header().string("Content-Disposition","attachment; filename=tech-store-vendas.csv")).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
-        assertThat(csv).startsWith("\uFEFFInício;Fim;Mês;Categoria;Valor (R$)").contains("2026-01;\"Placas de vídeo\";0,00");
+        assertThat(csv).startsWith("\uFEFFInício;Fim;Mês;Categoria;Valor (R$)").contains("2026-01;\"Placas de vídeo · "+marcador+"\";0,00");
     }
     @Test void trocaCompletaGeraCupomNoRecebimentoEReentradaUmaVez() throws Exception {
         var c=cliente(); var p=produto(); var o=historico(c,p,"ENTREGUE",2,"2026-01-15T12:00:00-03:00"); var t=solicitar(c,o,p,2,201);
         mvc.perform(get("/api/pedidos/"+o)).andExpect(jsonPath("$.status").value("EM TROCA")); enviado(c,t);
         var result=patchJson("/api/trocas/"+t+"/status",Map.of("status","ITEM RECEBIDO","reentradaEstoque",true),200);
+        assertThat(jdbc.queryForObject("select count(*) from movimentacoes_estoque where tipo='REENTRADA' and referencia_id=?::uuid",Integer.class,t)).isEqualTo(1);
         assertThat(result.get("statusDrs").asString()).isEqualTo("TROCADO"); assertThat(result.get("couponCode").asString()).startsWith("TROCA-");
         patchJson("/api/trocas/"+t+"/status",Map.of("status","ITEM RECEBIDO","reentradaEstoque",true),200);
         patchJson("/api/trocas/"+t+"/status",Map.of("status","TROCADO","reentradaEstoque",true),200);
@@ -131,12 +139,12 @@ class AdminIntegrationTests {
         data.put("quantidade",0); postJson("/api/estoque/entradas",data,400);
         data.put("quantidade",1); data.remove("dataEntrada"); postJson("/api/estoque/entradas",data,400);
         data.put("dataEntrada",java.time.LocalDate.now().toString()); data.put("fornecedorId",UUID.randomUUID()); postJson("/api/estoque/entradas",data,404);
-        assertThat(jdbc.queryForObject("select count(*) from entradas_estoque where produto_id=?::uuid",Integer.class,p)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from entradas_estoque where produto_id=?::uuid",Integer.class,p)).isEqualTo(3);
     }
     Map<String,Object> produtoInput(boolean ativo) {
-        return new HashMap<>(Map.of("nome","Produto Admin Teste","marca","Teste","descricao","Produto real para testes",
+        return com.lucas.ecomm.support.DadosIntegracao.produto(Map.of("nome","Produto Admin Teste","marca","Teste","descricao","Produto real para testes",
             "preco",100,"custo",50,"quantidade",10,"ativo",ativo,
-            "grupoPrecificacaoId",jdbc.queryForObject("select id from grupos_precificacao where nome='Padrão'",UUID.class),"categorias",List.of(categoria("Placas de vídeo"))));
+            "grupoPrecificacaoId",jdbc.queryForObject("select id from grupos_precificacao where nome='Padrão'",UUID.class),"categorias",List.of(categoria("Placas de vídeo"))),jdbc,false);
     }
     @Test void ativacaoInativacaoExigemMotivoECategoriaSemExcluirProduto() throws Exception {
         var p=produto(); var data=produtoInput(false);

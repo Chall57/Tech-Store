@@ -18,7 +18,7 @@ const order: Store['orders'][number] = {
 const product: Store['products'][number] = {
   id: 'gpu-1', name: 'RTX 5060', nome: 'RTX 5060', brand: 'NVIDIA', marca: 'NVIDIA',
   category: 'Placas de vídeo', categorias: [], specs: [], stock: 5, quantidade: 5, reservado: 0,
-  price: 100, preco: 100, cost: 50, custo: 50, description: 'Placa de vídeo', descricao: 'Placa de vídeo',
+  alturaCm: 5, larguraCm: 13, profundidadeCm: 30, pesoKg: 1.2, codigoBarras: 'TS-TESTE', price: 100, preco: 100, cost: 50, custo: 50, description: 'Placa de vídeo', descricao: 'Placa de vídeo',
   imagePath: '', imagem: '', color: '#262626', ativo: true, grupoPrecificacaoId: 'grupo-1',
 }
 function store(values: Partial<Store> = {}) {

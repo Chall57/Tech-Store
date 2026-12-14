@@ -1,3 +1,4 @@
+import { apiProduct } from '../../support/data'
 import { prepararPedido, iniciarCarrinho } from '../../support/pedido'
 import { apiCustomer, mostrarProdutoNoCatalogo, selectProfile } from '../../support/data'
 
@@ -23,10 +24,7 @@ describe('Vendas 01 — carrinho e disponibilidade', () => {
 
   it('[RF0031][RN0031] impede adicionar produto indisponível na tela e na API', () => {
     prepararPedido().then(base => {
-      const produto = base.produtos[0]
-      cy.request('/api/produtos/' + produto.id).then(({ body }) => {
-        cy.request('PUT', '/api/produtos/' + produto.id, { ...body, quantidade: 0, categorias: body.categorias.map((c: { id: string }) => c.id) })
-      })
+      apiProduct(150, 'rtx5070', 0).then(produto => {
       selectProfile(base.cliente.id, '/produtos/' + produto.id)
       cy.contains('button', 'Adicionar ao carrinho').should('be.disabled')
       cy.contains('Produto indisponível').should('be.visible')
@@ -34,6 +32,7 @@ describe('Vendas 01 — carrinho e disponibilidade', () => {
       cy.visit('/carrinho')
       cy.contains('Seu carrinho está vazio.').should('be.visible')
       cy.contains('a', /^Finalizar compra$/).should('have.attr', 'aria-disabled', 'true')
+      })
     })
   })
 

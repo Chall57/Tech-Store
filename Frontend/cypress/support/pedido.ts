@@ -11,7 +11,7 @@ export type BasePedido = {
 }
 const reais = (value: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value)
 
-// Prepara os dados na API e2e
+// Cria dados de teste pela API.
 export function prepararPedido(): Cypress.Chainable<BasePedido> {
   const base: BasePedido = { cliente: { id: '', nome: '' }, produtos: [], cartoes: [], cupons: [] }
   cy.request('/actuator/health').its('body.status').should('eq', 'UP')
@@ -27,7 +27,7 @@ export function prepararPedido(): Cypress.Chainable<BasePedido> {
       cy.request('/api/produtos/' + p.id).then(({ body }) => { base.produtos.push(body) })
     })
   }
-  // Calcula o total com frete para SP
+  // RF0034, RN0035 — Frete de SP na composição do saldo.
   cy.then(() => apiCoupon(base.cliente.id, 20, 'Promocional')).then(c => { base.cupons.push(c) })
   cy.then(() => apiCoupon(base.cliente.id, 10, 'Promocional')).then(c => { base.cupons.push(c) })
   cy.then(() => apiCoupon(base.cliente.id, Number((base.produtos[0].preco + 14.90 - 5 - 20).toFixed(2))))
@@ -102,7 +102,7 @@ export function novosDados(incorporar = true) {
     submit('Salvar e selecionar cartão')
   })
   cy.get('form[aria-label="Novo cartão para compra"]').should('not.exist')
-  // Seleciona o novo cartão
+  // RF0036 — Mantém o cartão recém-adicionado.
   cy.get('input[name^="cartao-"]').then(inputs => {
     const selected = [...inputs].filter(i => (i as HTMLInputElement).checked)
     selected.slice(0, -1).forEach(i => { cy.wrap(i).uncheck() })
@@ -130,7 +130,7 @@ export function usarCupons(base: BasePedido, indices: number[]) {
 
 export function finalizarPedido(base: BasePedido): Cypress.Chainable<Pedido> {
   cy.log('[RF0038] Finaliza pela tela e verifica persistência com status inicial EM PROCESSAMENTO')
-  // Observa as requisições da compra atual
+  // RF0038, RN0037 — Observa o registro e o pagamento posterior.
   const aliasPedido = 'pedidoCriado' + Cypress._.uniqueId()
   const aliasPagamento = 'pagamentoPosterior' + Cypress._.uniqueId()
   cy.intercept('POST', '**/api/clientes/*/pedidos').as(aliasPedido)
@@ -147,7 +147,7 @@ export function finalizarPedido(base: BasePedido): Cypress.Chainable<Pedido> {
     cy.contains('.status', 'EM PROCESSAMENTO').should('be.visible')
     cy.get('@' + aliasPagamento + '.all').should('have.length', 0)
     cy.reload()
-    // Confere o estado inicial do pedido
+    // RF0038 — Confere o pedido persistido.
     cy.request('/api/pedidos/' + pedido.id).its('body.status').should('be.oneOf', ['EM PROCESSAMENTO', 'APROVADA', 'REPROVADA'])
     cy.request('/api/clientes/' + base.cliente.id + '/carrinho').its('body').should('have.length', 0)
     for (const produto of base.produtos) {

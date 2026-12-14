@@ -10,9 +10,9 @@ describe('Fluxo 13 — cliente solicita troca e informa o despacho', () => {
 
       cy.location('pathname').should('match', /^\/pedidos\/[0-9a-f-]+$/).then(path => {
         const pedidoId = path.split('/').pop()!
-        // Regressão do fluxo de troca
+        // RF0041 a RF0045 — Exercita o fluxo de troca.
         cy.contains('.status', 'APROVADA', { timeout: 25000 }).should('be.visible')
-        // Prepara a entrega do pedido
+        // RN0043 — Prepara um pedido entregue.
         cy.request('PATCH', '/api/pedidos/' + pedidoId + '/status', { status: 'EM TRÂNSITO' })
         cy.request('PATCH', '/api/pedidos/' + pedidoId + '/status', { status: 'ENTREGUE' })
         cy.visit('/trocas')
@@ -31,7 +31,7 @@ describe('Fluxo 13 — cliente solicita troca e informa o despacho', () => {
           const trocaId = response?.body.id as string
           cy.get('.exchange-status').should('contain', 'EM TROCA')
 
-          // Prepara a autorização da troca
+          // RF0042 — Prepara a autorização.
           cy.request('PATCH', '/api/trocas/' + trocaId + '/status', { status: 'TROCA AUTORIZADA' })
           cy.reload()
           cy.intercept('POST', '**/api/clientes/' + cliente.id + '/trocas/' + trocaId + '/despacho').as('informarDespacho')

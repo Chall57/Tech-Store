@@ -25,7 +25,7 @@ export function registrarEntregaNaBase(base: BaseAnalise) {
 }
 
 export function conferirTempo(url: string) {
-  // Mede o tempo real da requisição
+  // RNF0011 — Mede a requisição no navegador.
   return cy.window().then(win => {
     const timings = win.performance.getEntriesByName(url)
     const timing = timings[timings.length - 1]
@@ -96,7 +96,7 @@ export function entregarPelaTela(base: BaseAnalise) {
   cy.get('form[aria-label="Alterar status do pedido"]').within(() => { fill({ status: 'ENTREGUE' }); submit() })
   cy.wait('@confirmarEntregaAnalise').its('response.body.status').should('eq', 'ENTREGUE')
   cy.get(`tr[data-record-id="${base.pendente.id}"]`).should('contain', 'ENTREGUE')
-  // Mantém o mês original da compra
+  // RN0071 — Conserva o mês da compra.
   cy.then(() => registrarEntregaNaBase(base))
   cy.get('.admin-sidebar').contains('a', 'Análise de vendas').click()
   cy.contains('h2', 'Vendas entregues por categoria').should('be.visible')

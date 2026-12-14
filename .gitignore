@@ -1,11 +1,13 @@
 # Configuração local e credenciais
 .env*
+!/.env.example
 *.pem
 *.p12
 *.pfx
 
 # Arquivos temporários de trabalho
 .codex-tmp/
+/outputs/
 .npm-cache/
 **/.npm-cache/
 **/cypress/videos/
@@ -15,3 +17,6 @@
 ~$*
 *.log
 *.tsbuildinfo
+*.gguf
+*.safetensors
+**/__pycache__/

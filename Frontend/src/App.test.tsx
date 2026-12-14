@@ -105,12 +105,11 @@ describe('Tech Store conectada à API', () => {
     for (const link of screen.getAllByRole('link', { name: 'Pedidos' })) expect(link).toHaveAttribute('href', '/admin/pedidos')
     expect(screen.queryByText('Página não encontrada')).not.toBeInTheDocument()
   })
-  it('mantém a conversa do chatbot sem integrar Llama nesta etapa', async () => {
+  it('disponibiliza o chatbot somente após selecionar um perfil de cliente', async () => {
     renderApp()
     await screen.findByRole('heading', { name: /componentes para montar/i })
-    await userEvent.click(screen.getByRole('button', { name: 'Ajuda com IA' }))
-    expect(screen.getByRole('dialog', { name: 'Assistente de hardware' })).toBeInTheDocument()
-    expect(screen.getByText('Me indique uma placa de vídeo.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ajuda com IA' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Me indique uma placa de vídeo.')).not.toBeInTheDocument()
   })
   it.each([
     ['/produtos/teste', '/produtos', 'Carregando produto...'],

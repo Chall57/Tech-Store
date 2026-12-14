@@ -5,13 +5,19 @@ import java.sql.*;
 import java.time.*;
 import java.util.*;
 
-/** Dados fictícios opt-in, não fallback da aplicação. Reexecução não sobrescreve compras existentes. */
+/** Carga idempotente de compras fictícias. */
 class PrepararHistoricoAdmin {
-    static UUID id(String key) { return UUID.nameUUIDFromBytes(("techstore:admin:historico:v1:"+key).getBytes(StandardCharsets.UTF_8)); }
+    static final String EXECUCAO=System.getProperty("techstore.fixture.run","");
+    static String email(String valor) { return EXECUCAO.isBlank()?valor:"cypress-"+EXECUCAO+"-"+valor; }
+    static UUID id(String key) { return UUID.nameUUIDFromBytes(("techstore:admin:historico:v1:"+(EXECUCAO.isBlank()?"":EXECUCAO+":")+key).getBytes(StandardCharsets.UTF_8)); }
     static int execute(Connection db,String sql,Object... values) throws SQLException {
         try(var q=db.prepareStatement(sql)) { for(int n=0;n<values.length;n++) q.setObject(n+1,values[n]); return q.executeUpdate(); }
     }
     static UUID lookup(Connection db,String sql,Object... values) throws SQLException {
+        for(int i=0;i<values.length;i++) if(values[i] instanceof String value) {
+            if(value.endsWith("@techstore.test")) values[i]=email(value);
+            else if(!EXECUCAO.isBlank()&&sql.contains("FROM produtos WHERE nome")) values[i]=value+" ["+EXECUCAO+"]";
+        }
         try(var q=db.prepareStatement(sql)) { for(int n=0;n<values.length;n++) q.setObject(n+1,values[n]);
             try(var rs=q.executeQuery()) { if(!rs.next()) throw new IllegalStateException("Prepare os cadastros pela API antes do histórico."); return rs.getObject(1,UUID.class); } }
     }
@@ -26,13 +32,13 @@ class PrepararHistoricoAdmin {
             db.setAutoCommit(false);
             try {
                 execute(db,"SET LOCAL search_path TO "+args[1]);
-                // Trava exclusiva deste preparador; não interfere nos locks normais do checkout.
+                // Trava exclusiva da carga.
                 try(var lock=db.createStatement()) { lock.execute("SELECT pg_advisory_xact_lock(581203761)"); }
                 String[] emails={"marina.oliveira@techstore.test","pedro.almeida@techstore.test","beatriz.santos@techstore.test","rafael.costa@techstore.test"};
                 String[] nomes={"GeForce RTX 5070 Gaming 12 GB","Ryzen 7 9800X3D","Memória DDR5 32 GB 6000 MHz","SSD NVMe 2 TB"};
                 String[] statuses={"APROVADA","EM TRANSPORTE","ENTREGUE"};
                 int added=0;
-                // Âncora fixa: executar novamente no mês seguinte não desloca as datas já persistidas.
+                // Data de referência fixa para reexecuções.
                 for(int month=0;month<12;month++) for(int category=0;category<4;category++) {
                     if(month%4==0&&category==2) continue; // Meses zerados exercitam linhas contínuas.
                     String key=month+"-"+category;
@@ -67,7 +73,7 @@ class PrepararHistoricoAdmin {
                         VALUES(?,'DADOS_LOCAIS','PREPARAR_HISTORICO',?,?,?,?) ON CONFLICT(id) DO NOTHING
                         """,id("atividade-"+key),"Pedido:"+order,payload,instant,instant);
                 }
-                execute(db,"UPDATE clientes SET perfil_selecionavel=(email='lucas.paulino@techstore.test') WHERE perfil_selecionavel IS DISTINCT FROM (email='lucas.paulino@techstore.test')");
+                execute(db,"UPDATE clientes SET perfil_selecionavel=false WHERE email IN (?,?,?,?)",Arrays.stream(emails).map(PrepararHistoricoAdmin::email).toArray());
                 db.commit(); System.out.println("Histórico administrativo preparado: "+added+" novos pedidos fictícios (45 ao todo), 4 clientes de consulta, 4 categorias. Esquema: "+args[1]);
             } catch(Exception error) { db.rollback(); throw error; }
         } catch(SQLException error) { System.err.println("Falha nos dados locais. SQLState="+error.getSQLState()); System.exit(1); }

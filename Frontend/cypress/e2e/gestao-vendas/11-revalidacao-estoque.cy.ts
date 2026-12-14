@@ -5,10 +5,10 @@ describe('Vendas 11 — revalidação de estoque entre carrinho e compra', () =>
   it('[RN0032] reduz quantidade após mudança externa do estoque, recalcula e avisa antes de finalizar', () => {
     prepararPedido().then(base => {
       iniciarCarrinho(base, true)
-      // Simula uma mudança externa no estoque
+      // RN0032 — Simula mudança de disponibilidade.
       cy.task('condicionarVenda', { clienteId: base.cliente.id, operacao: 'estoque', valor: 1, referenciaId: base.produtos[0].id })
         .its('aplicado').should('eq', true)
-      // Aguarda o aviso na tela
+      // RN0032 — Confere o aviso ao cliente.
       abrirFinalizacao()
       cy.contains('[role="alert"]', 'A quantidade de ' + base.produtos[0].nome).should('contain', 'foi ajustada para 1')
       cy.contains('[data-testid="checkout-item"]', base.produtos[0].nome).should('contain', '1 ×')

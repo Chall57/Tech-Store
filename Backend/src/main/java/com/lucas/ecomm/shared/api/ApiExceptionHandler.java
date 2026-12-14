@@ -11,6 +11,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    private final org.springframework.web.util.DisconnectedClientHelper desconexoes =
+        new org.springframework.web.util.DisconnectedClientHelper(getClass().getName());
     public record Erro(int status, String message, Map<String,String> fields, Instant timestamp) {}
     private ResponseEntity<Erro> resposta(HttpStatus status, String mensagem, Map<String,String> campos) {
         return ResponseEntity.status(status).body(new Erro(status.value(), mensagem, campos, Instant.now()));
@@ -39,6 +41,7 @@ public class ApiExceptionHandler {
     ResponseEntity<Erro> concorrencia(Exception e) { return resposta(HttpStatus.CONFLICT,"O registro foi alterado por outra operação. Atualize a página.",Map.of()); }
     @ExceptionHandler(Exception.class)
     ResponseEntity<Erro> inesperado(Exception e) {
+        if (desconexoes.checkAndLogClientDisconnectedException(e)) return null;
         // Oculta os detalhes internos do erro
         org.slf4j.LoggerFactory.getLogger(getClass()).error("Falha interna: {}", e.getClass().getSimpleName());
         return resposta(HttpStatus.INTERNAL_SERVER_ERROR,"Não foi possível concluir a operação. Tente novamente.",Map.of());

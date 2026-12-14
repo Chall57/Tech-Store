@@ -19,10 +19,14 @@ describe('Fluxo 08 — senha, transações e ranking do cliente', () => {
   })
 
   it('RF0025 e RN0027 — consulta transações e ranking persistidos de Lucas', () => {
-    cy.task('prepararPerfilLucas', null, { timeout: 65000 })
-    cy.request('/api/clientes?email=lucas.paulino%40techstore.test').then(({ body }) => {
+    cy.task<{ lucasEmail: string }>('prepararPerfilLucas', null, { timeout: 65000 }).then(base =>
+    cy.request('/api/clientes?email=' + encodeURIComponent(base.lucasEmail)).then(({ body }) => {
       expect(body).to.have.length(1)
-      expect(body[0].ranking).to.eq(3)
+      expect(body[0].email).to.equal(base.lucasEmail)
+      cy.request('/api/pedidos?clienteId=' + body[0].id).then(({ body: pedidos }) => {
+        const elegiveis = pedidos.filter((pedido: { status: string }) => ['APROVADA', 'PAGAMENTO REALIZADO', 'EM TRANSPORTE', 'EM TRÂNSITO', 'ENTREGUE'].includes(pedido.status))
+        expect(body[0].ranking, 'ranking acompanha todo o histórico persistido').to.eq(elegiveis.length)
+      })
       selectProfile(body[0].id)
       cy.contains('h2', 'Lucas Paulino').should('be.visible')
       cy.get('[aria-label="Histórico de atividades"] li').should('have.length.greaterThan', 10)
@@ -31,6 +35,6 @@ describe('Fluxo 08 — senha, transações e ranking do cliente', () => {
         cy.contains(/Pagamento/).should('be.visible')
         cy.contains(/Cupom/).should('be.visible')
       })
-    })
+    }))
   })
 })

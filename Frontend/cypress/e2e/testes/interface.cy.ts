@@ -10,7 +10,7 @@ describe('Interface — legibilidade e carregamento', () => {
       cy.get('.cart-action b').should('have.text', '1')
       cy.visit('/carrinho')
       cy.contains('a', /^Finalizar compra$/).should('have.attr', 'aria-disabled', 'false')
-      // Avança o relógio da interface
+      // RNF0042 — Avança até a expiração na tela.
       cy.clock(Date.now(), ['Date'])
       cy.tick(31 * 60 * 1000)
       cy.contains('a', /^Finalizar compra$/).should('have.attr', 'aria-disabled', 'true').and('have.attr', 'href', '/carrinho')
@@ -39,7 +39,7 @@ describe('Interface — legibilidade e carregamento', () => {
   })
   it('mostra o spinner enquanto a API real carrega um produto, sem piscar a tela 404', () => {
     apiCustomer().then(cliente => apiProduct().then(produto => {
-      // Atrasa a resposta para verificar o loading
+      // Atrasa a resposta para testar o carregamento.
       cy.intercept('GET', '**/api/produtos', request => request.continue(response => { response.setDelay(3500) })).as('catalogoLento')
       selectProfile(cliente.id, '/produtos/' + produto.id)
       cy.get('[role="progressbar"][aria-label="Carregando produto..."]').should('be.visible')

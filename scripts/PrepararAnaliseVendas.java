@@ -5,7 +5,7 @@ import java.sql.*;
 import java.time.*;
 import java.util.*;
 
-/** Massa histórica opt-in. Só insere IDs próprios; nunca refaz vendas ou altera pedidos existentes. */
+/** RF0055 — Insere vendas fictícias da execução. */
 class PrepararAnaliseVendas {
     static UUID id(String run,String key) { return UUID.nameUUIDFromBytes(("techstore:analise:v1:"+run+":"+key).getBytes(StandardCharsets.UTF_8)); }
     static String quote(Object value) { return "\""+value.toString().replace("\\","\\\\").replace("\"","\\\"")+"\""; }
@@ -19,8 +19,8 @@ class PrepararAnaliseVendas {
     }
     public static void main(String[] args) throws Exception {
         if((args.length!=7&&args.length!=9)||!Set.of("public","techstore_e2e").contains(args[1])) throw new IllegalArgumentException("Esquema inválido.");
-        boolean main=args[1].equals("public"); String run=args[args.length-1];
-        if(main&&!run.equals("analise-local-v1")) throw new IllegalArgumentException("Execução principal deve ser idempotente.");
+        String run=args[args.length-1]; boolean main=args[1].equals("public")&&run.equals("analise-local-v1");
+
         if(!main) UUID.fromString(run);
         UUID client=UUID.fromString(args[2]); UUID[] products=Arrays.stream(args,3,args.length-1).map(UUID::fromString).toArray(UUID[]::new);
         if(products.length!=(main?3:5)) throw new IllegalArgumentException("Quantidade de produtos inválida para o ambiente.");
@@ -41,16 +41,30 @@ class PrepararAnaliseVendas {
                 try(var lock=db.createStatement()) { lock.execute("SELECT pg_advisory_xact_lock(581203762)"); }
                 String[] names=main?new String[]{"Placas de vídeo","Memórias RAM","Armazenamento"}
                     :new String[]{"Placas de vídeo","Memórias RAM","Armazenamento","Processadores","Placas-mãe"};
-                UUID[] cats=new UUID[names.length]; for(int i=0;i<names.length;i++) cats[i]=category(db,names[i]);
-                // categoria, data, quantidade, preço histórico, estado. Valores fictícios de teste.
+                UUID[] cats=new UUID[names.length];
+                for(int i=0;i<names.length;i++) {
+                    if(main) cats[i]=category(db,names[i]);
+                    else {
+                        try(var q=db.prepareStatement("select codigo_barras from produtos where id=?")) {
+                            q.setObject(1,products[i]); try(var r=q.executeQuery()) {
+                                if(!r.next()||!r.getString(1).startsWith("TS-CYP-"+run+"-")) throw new IllegalArgumentException("Produto fora da execução de teste.");
+                            }
+                        }
+                        cats[i]=id(run,"categoria-"+i); names[i]+=" · "+run.substring(0,12);
+                        execute(db,"insert into categorias(id,nome) values(?,?) on conflict(id) do nothing",cats[i],names[i]);
+                        execute(db,"delete from produto_categorias where produto_id=?",products[i]);
+                        execute(db,"insert into produto_categorias(produto_id,categoria_id) values(?,?)",products[i],cats[i]);
+                    }
+                }
+                // Categoria, data, quantidade, preço e estado fictícios.
                 var rows=new ArrayList<>(Arrays.asList(new String[][]{
                     {"0","2026-06-15","2","1000","ENTREGUE"},{"0","2026-06-15","1","500","ENTREGUE"},{"0","2026-07-15","1","1500","ENTREGUE"},
                     {"0","2026-08-15","1","800","ENTREGUE"},{"1","2026-06-15","2","200","ENTREGUE"},{"1","2026-08-15","3","250","ENTREGUE"},
                     {"0","2026-07-15","1","300","EM TRANSPORTE"},{"0","2026-06-15","1","7000","APROVADA"},{"1","2026-07-15","1","9000","REPROVADA"},
                     {"1","2026-08-15","1","8000","CANCELADO"},{"0","2026-06-15","1","6000","EM PROCESSAMENTO"},{"0","2026-09-15","1","99000","ENTREGUE"}
                 }));
-                // Amostra e2e mensal: quantidades e preços diferentes, com altas, quedas e uma lacuna deliberada.
-                // São 12 registros de controle + 59 vendas distribuídas entre set/2025 e ago/2026.
+                // RN0073 — Inclui um mês sem vendas.
+                // 12 controles e 59 vendas entre 09/2025 e 08/2026.
                 if(!main) {
                     rows.set(11,new String[]{"0","2026-09-15","3","1400.90","ENTREGUE"});
                     int[] prices={1350,180,300,850,550}, steps={35,8,15,25,20};
@@ -90,7 +104,7 @@ class PrepararAnaliseVendas {
                         """,id(run,"auditoria-"+n),"Pedido:"+order,"{\"antes\":{},\"depois\":{\"origem\":\"historico-analise\",\"clienteId\":\""+client+"\",\"pedidoId\":\""+order+"\"}}");
                     if(n==6) try(var q=db.prepareStatement("SELECT numero FROM pedidos WHERE id=?")) { q.setObject(1,order); try(var rs=q.executeQuery()) { rs.next(); pendingNumber=rs.getLong(1); } }
                 }
-                // Oráculo independente: lê itens individuais, testa o status em Java e soma sem reutilizar o SQL de agregação da API.
+                // RN0071, RN0074 — Soma os itens em Java para conferir a API.
                 var first=main?YearMonth.of(2026,6):YearMonth.of(2025,1); var current=YearMonth.now(ZoneId.of("America/Sao_Paulo"));
                 var last=current.isBefore(YearMonth.of(2026,9))?YearMonth.of(2026,9):current;
                 var months=new ArrayList<String>(); for(var m=first;!m.isAfter(last);m=m.plusMonths(1)) months.add(m.toString());
@@ -114,7 +128,7 @@ class PrepararAnaliseVendas {
                 var series=new ArrayList<String>();
                 for(int i=0;i<cats.length;i++) series.add("{\"id\":"+quote(cats[i])+",\"nome\":"+quote(names[i])+",\"valores\":"+Arrays.toString(totals[i])+"}");
                 db.commit();
-                System.out.println("{\"novosPedidos\":"+added+",\"clienteId\":"+quote(client)+",\"inicio\":\"2026-06-01\",\"fim\":\"2026-08-31\",\"fimAtual\":"+quote(last.atEndOfMonth())+",\"meses\":["+String.join(",",months.stream().map(PrepararAnaliseVendas::quote).toList())+"],\"categorias\":["+String.join(",",series)+"],\"pendente\":{\"id\":"+quote(id(run,"pedido-6"))+",\"numero\":"+pendingNumber+",\"mes\":\"2026-07\",\"valor\":300}}");
+                System.out.println("{\"produtos\":["+String.join(",",Arrays.stream(products).map(PrepararAnaliseVendas::quote).toList())+"],\"novosPedidos\":"+added+",\"clienteId\":"+quote(client)+",\"inicio\":\"2026-06-01\",\"fim\":\"2026-08-31\",\"fimAtual\":"+quote(last.atEndOfMonth())+",\"meses\":["+String.join(",",months.stream().map(PrepararAnaliseVendas::quote).toList())+"],\"categorias\":["+String.join(",",series)+"],\"pendente\":{\"id\":"+quote(id(run,"pedido-6"))+",\"numero\":"+pendingNumber+",\"mes\":\"2026-07\",\"valor\":300}}");
             } catch(Exception error) { db.rollback(); throw error; }
         } catch(SQLException error) { System.err.println("Falha na massa de análise. SQLState="+error.getSQLState()); System.exit(1); }
     }
